@@ -67,7 +67,7 @@ export class MapEditor {
     this.map = JSON.parse(JSON.stringify(map));
     if (!this.map.walls) this.map.walls = [];
     if (!this.map.obstacles) this.map.obstacles = [];
-    if (!this.map.start) this.map.start = { x: 356, y: 514 };
+    if (!this.map.start) this.map.start = { x: 58, y: 514 };
     if (!this.map.boss) this.map.boss = { x: 356, y: 86, r: 28 };
     this.selected = null;
     this._resizeCanvas();

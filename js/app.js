@@ -1,14 +1,14 @@
 // 종이게임 메인 앱 컨트롤러 (맵 목록 / 플레이 / 에디터 / 공유 링크)
 
-import { createBlankEditorMap } from './maps-seed.js';
+import { createBlankEditorMap } from './maps-seed.js?v=1.1';
 import { renderThumbnail } from './sketch.js';
 import { GameEngine } from './engine.js';
-import { MapEditor } from './editor.js';
+import { MapEditor } from './editor.js?v=1.1';
 import { sfx } from './sfx.js';
 import {
   fetchAllMaps, loadMapFromUrl, publishMap, recordPlay,
   buildShareUrl, getMyMapIds, getSavedAuthor, setSavedAuthor
-} from './store.js';
+} from './store.js?v=1.1';
 
 const $ = (id) => document.getElementById(id);
 

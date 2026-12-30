@@ -155,7 +155,7 @@ function sanitizeMap(raw) {
     }))
     : [];
 
-  const st = raw.start || { x: 356, y: 514 };
+  const st = raw.start || { x: 58, y: 514 };
   const bs = raw.boss || { x: 356, y: 86, r: 28 };
   const cleanId = typeof raw.id === 'string' && /^[a-zA-Z0-9_-]{4,28}$/.test(raw.id) && !raw.id.startsWith('seed-')
     ? raw.id

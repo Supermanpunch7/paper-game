@@ -1,6 +1,6 @@
 // 맵 저장소 + 공유 링크 인코딩/디코딩 + Vercel API & Graceful Fallback
 
-import { SEED_MAPS } from './maps-seed.js';
+import { SEED_MAPS } from './maps-seed.js?v=1.1';
 
 const KEY_USER_MAPS = 'paper_game_user_maps_v1';
 const KEY_LOCAL_PLAYS = 'paper_game_local_plays_v1';
@@ -162,7 +162,7 @@ export function sanitizeMap(raw) {
     }))
     : [];
 
-  const st = raw.start || { x: 356, y: 514 };
+  const st = raw.start || { x: 58, y: 514 };
   const bs = raw.boss || { x: 356, y: 86, r: 28 };
 
   return {
