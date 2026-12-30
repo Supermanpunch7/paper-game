@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>종이게임 — A4 4층 모험</title>
+  <meta name="description" content="어릴 적 A4 종이에 연필로 그리던 4층 모험 게임! 내 맵을 만들고 링크로 친구에게 바로 공유해 보세요." />
+  <meta name="theme-color" content="#3b2414" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect x='5' y='3' width='26' height='30' rx='4' fill='%23f8f1e1' stroke='%232b1a14' stroke-width='3'/%3E%3Cpath d='M10 12h16M10 19h16M10 26h10' stroke='%232b1a14' stroke-width='2.5' stroke-linecap='round'/%3E%3Ccircle cx='25' cy='25' r='4' fill='%23ff7a45' stroke='%232b1a14' stroke-width='2'/%3E%3C/svg%3E" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="stylesheet" href="./style.css?v=1.0" />
+  <script>
+    // 모바일 브라우저 주소창 높이를 뺀 실제 가시 높이를 --app-h 로 고정
+    (function () {
+      var root = document.documentElement, last = 0, vv = window.visualViewport;
+      function fit() {
+        var a = document.activeElement;
+        if (last && a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) return;
+        var h = Math.min(window.innerHeight || 1e4, root.clientHeight || 1e4, vv && vv.height ? vv.height * (vv.scale || 1) : 1e4);
+        h = Math.floor(h);
+        if (h < 200 || h === last || h === 1e4) return;
+        last = h;
+        root.style.setProperty('--app-h', h + 'px');
+      }
+      window.fitScreen = fit;
+      fit();
+      ['resize', 'orientationchange', 'pageshow', 'load', 'focusout'].forEach(function (e) {
+        window.addEventListener(e, function () { fit(); setTimeout(fit, 250); });
+      });
+      document.addEventListener('visibilitychange', fit);
+      if (vv) vv.addEventListener('resize', fit);
+      setInterval(fit, 1500);
+    })();
+  </script>
+</head>
+<body>
+  <!-- 손그림 스타일 SVG 심볼 모음 (오징어땅콩 톤) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="ic-pencil" viewBox="0 0 36 36">
+        <g stroke="#2b1a14" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M6 30l3-9L24 6l6 6-15 15Z" fill="#ffca28"/>
+          <path d="M6 30l3-9 6 6Z" fill="#fbf3dd"/>
+          <path d="M21 9l6 6" fill="none"/>
+          <path d="M6 30l2.5-2.5" stroke-width="3.2"/>
+        </g>
+      </symbol>
+      <symbol id="ic-back" viewBox="0 0 36 36">
+        <path d="M16 7 5 18l11 11 2-7h12v-8H18Z" fill="#fbf3dd" stroke="#2b1a14" stroke-width="2.8" stroke-linejoin="round"/>
+      </symbol>
+      <symbol id="ic-play" viewBox="0 0 36 36">
+        <path d="M10 6l20 12-20 12Z" fill="#6fae2c" stroke="#2b1a14" stroke-width="2.8" stroke-linejoin="round"/>
+      </symbol>
+      <symbol id="ic-retry" viewBox="0 0 36 36">
+        <path d="M28 18a10 10 0 1 1-3-7.2" fill="none" stroke="#2b1a14" stroke-width="3.2" stroke-linecap="round"/>
+        <path d="M26 5v7h-7" fill="none" stroke="#2b1a14" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+      </symbol>
+      <symbol id="ic-share" viewBox="0 0 36 36">
+        <g stroke="#2b1a14" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M12 18l12-7M12 18l12 7" fill="none"/>
+          <circle cx="9" cy="18" r="4.5" fill="#ffca28"/>
+          <circle cx="26" cy="10" r="4.5" fill="#fbf3dd"/>
+          <circle cx="26" cy="26" r="4.5" fill="#fbf3dd"/>
+        </g>
+      </symbol>
+      <symbol id="ic-sound" viewBox="0 0 36 36">
+        <g stroke="#2b1a14" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M6 14h6l8-6v20l-8-6H6Z" fill="#fbf3dd"/>
+          <path d="M24 13c2 2 2 8 0 10M28 10c3.5 3.5 3.5 12.5 0 16" fill="none"/>
+        </g>
+      </symbol>
+      <symbol id="ic-mute" viewBox="0 0 36 36">
+        <g stroke="#2b1a14" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M6 14h6l8-6v20l-8-6H6Z" fill="#d7c39c"/>
+          <path d="M24 14l8 8M32 14l-8 8" stroke="#d83b2d"/>
+        </g>
+      </symbol>
+      <symbol id="ic-hand" viewBox="0 0 36 36">
+        <path d="M15 6c2 0 3 1.5 3 3.5V16c0-2 4-2 4 .5 0-2 4-1.5 4 1 0-1.5 3.5-1.5 3.5 1v6c0 5.5-3.5 8.5-8.5 8.5-4.5 0-6.5-2.5-8.5-6L8 20c-1.5-2.5 1.5-4.5 3.5-2.5l1.5 2V9.5C13 7.5 13.5 6 15 6Z" fill="#fbf3dd" stroke="#2b1a14" stroke-width="2.6" stroke-linejoin="round"/>
+      </symbol>
+      <symbol id="ic-floor" viewBox="0 0 36 36">
+        <g stroke="#2b1a14" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round">
+          <rect x="4" y="14" width="28" height="8" rx="2" fill="#d7c39c"/>
+          <path d="M9 14l4 8M17 14l4 8M25 14l4 8" stroke-width="2"/>
+        </g>
+      </symbol>
+      <symbol id="ic-spike" viewBox="0 0 36 36">
+        <path d="M4 28L11 10l7 18L25 10l7 18Z" fill="#e65a44" stroke="#2b1a14" stroke-width="2.8" stroke-linejoin="round"/>
+      </symbol>
+      <symbol id="ic-bomb" viewBox="0 0 36 36">
+        <g stroke="#2b1a14" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round">
+          <circle cx="17" cy="21" r="10" fill="#433831"/>
+          <path d="M21 12c2-3 5-4 8-3" fill="none"/>
+          <path d="M29 9l2-3M30 11l3 0M28 6l-2-2" stroke="#ff7a45" stroke-width="2.4"/>
+          <circle cx="13.5" cy="18" r="2.2" fill="#fbf3dd" stroke="none"/>
+        </g>
+      </symbol>
+      <symbol id="ic-mover" viewBox="0 0 36 36">
+        <g stroke="#2b1a14" stroke-width="2.5" stroke-linejoin="round">
+          <path d="M18 4l3 5 6-2-1 6 6 2-5 4 3 5-6 1-1 6-5-4-5 4-1-6-6-1 3-5-5-4 6-2-1-6 6 2Z" fill="#ff9f43"/>
+          <circle cx="18" cy="18" r="5" fill="#fbf3dd"/>
+        </g>
+      </symbol>
+      <symbol id="ic-start" viewBox="0 0 36 36">
+        <g stroke="#2b1a14" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M10 30V7" stroke-width="3"/>
+          <path d="M10 8l18 5-18 6Z" fill="#6fae2c"/>
+          <ellipse cx="10" cy="30" rx="5" ry="2" fill="#d7c39c"/>
+        </g>
+      </symbol>
+      <symbol id="ic-boss" viewBox="0 0 36 36">
+        <g stroke="#2b1a14" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M10 13l-3-7 7 4 4-5 4 5 7-4-3 7Z" fill="#ffca28"/>
+          <rect x="7" y="13" width="22" height="18" rx="6" fill="#ff7a45"/>
+          <circle cx="14" cy="21" r="2.2" fill="#2b1a14" stroke="none"/>
+          <circle cx="22" cy="21" r="2.2" fill="#2b1a14" stroke="none"/>
+          <path d="M13 27q5-3 10 0" fill="none" stroke-width="2.4"/>
+        </g>
+      </symbol>
+      <symbol id="ic-eraser" viewBox="0 0 36 36">
+        <g stroke="#2b1a14" stroke-width="2.6" stroke-linejoin="round">
+          <path d="M8 24l12-12 10 10-8 8H14Z" fill="#fbf3dd"/>
+          <path d="M16 16l10 10-4 4h-8l-6-6Z" fill="#ff8fa8"/>
+          <path d="M7 30h22" stroke-linecap="round"/>
+        </g>
+      </symbol>
+      <symbol id="ic-copy" viewBox="0 0 36 36">
+        <g stroke="#2b1a14" stroke-width="2.6" stroke-linejoin="round">
+          <rect x="12" y="11" width="17" height="20" rx="3" fill="#fbf3dd"/>
+          <path d="M12 24H8a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v4" fill="none"/>
+        </g>
+      </symbol>
+    </defs>
+  </svg>
+
+  <main id="app-shell">
+    <div id="desk-frame">
+      <!-- ================= 1. 맵 목록 화면 ================= -->
+      <section id="view-list" class="view active" aria-label="종이게임 맵 목록">
+        <header class="list-header wood-bar">
+          <div class="brand-wrap">
+            <div class="brand-badge">A4</div>
+            <div class="brand-text">
+              <h1>종이게임</h1>
+              <p>연필로 그린 4층 모험</p>
+            </div>
+          </div>
+          <div class="header-actions">
+            <button id="btn-sound-list" class="icon-btn paper" type="button" aria-label="소리 켜기/끄기">
+              <svg><use href="#ic-sound"/></svg>
+            </button>
+            <button id="btn-new-map" class="btn yellow create-cta" type="button">
+              <svg class="btn-ic"><use href="#ic-pencil"/></svg>
+              <span>맵 만들기</span>
+            </button>
+          </div>
+        </header>
+
+        <div class="filter-bar">
+          <div class="tabs" role="tablist">
+            <button class="tab active" data-sort="popular" role="tab" aria-selected="true" type="button">인기순</button>
+            <button class="tab" data-sort="recent" role="tab" aria-selected="false" type="button">최신순</button>
+            <button class="tab" data-sort="mine" role="tab" aria-selected="false" type="button">내 맵</button>
+          </div>
+          <span id="map-count-pill" class="count-pill">10개</span>
+        </div>
+
+        <div id="map-grid" class="map-grid" aria-live="polite"></div>
+      </section>
+
+      <!-- ================= 2. 플레이 화면 ================= -->
+      <section id="view-play" class="view" aria-label="종이게임 플레이">
+        <header class="top-hud wood-bar">
+          <button id="btn-play-back" class="icon-btn paper" type="button" aria-label="목록으로">
+            <svg><use href="#ic-back"/></svg>
+          </button>
+          <div class="hud-center">
+            <div id="play-title" class="hud-title">맵 제목</div>
+            <div class="hud-meta">
+              <span id="play-author">기본 맵</span>
+              <i>·</i>
+              <span>도전 <b id="play-tries">1</b></span>
+              <i>·</i>
+              <span id="play-time">0.0초</span>
+            </div>
+          </div>
+          <div class="hud-right">
+            <button id="btn-play-edit" class="icon-btn yellow hidden" type="button" aria-label="이 맵 편집">
+              <svg><use href="#ic-pencil"/></svg>
+            </button>
+            <button id="btn-play-share" class="icon-btn paper" type="button" aria-label="맵 공유">
+              <svg><use href="#ic-share"/></svg>
+            </button>
+            <button id="btn-play-retry" class="icon-btn paper" type="button" aria-label="처음부터">
+              <svg><use href="#ic-retry"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="stage-area">
+          <div id="play-paper-wrap" class="paper-sheet-wrap">
+            <div class="tape tape-tl" aria-hidden="true"></div>
+            <div class="tape tape-tr" aria-hidden="true"></div>
+            <canvas id="play-canvas"></canvas>
+            <div id="play-banner" class="play-banner hidden" role="status"></div>
+            <div id="play-hint" class="play-hint">손가락으로 끌어서 4층 보스까지!</div>
+          </div>
+        </div>
+
+        <footer class="play-footer">
+          <div class="footer-note" id="play-footer-note">가시·폭탄에 닿으면 1층 시작점으로!</div>
+          <div class="footer-actions">
+            <button id="btn-sound-play" class="mini-pill" type="button">소리 ON</button>
+            <button id="btn-play-return-edit" class="mini-pill yellow hidden" type="button">편집으로 돌아가기</button>
+          </div>
+        </footer>
+      </section>
+
+      <!-- ================= 3. 맵 에디터 화면 ================= -->
+      <section id="view-editor" class="view" aria-label="종이게임 맵 만들기">
+        <header class="top-hud wood-bar editor-hud">
+          <button id="btn-ed-back" class="icon-btn paper" type="button" aria-label="목록으로">
+            <svg><use href="#ic-back"/></svg>
+          </button>
+          <input id="ed-title" class="title-input" type="text" maxlength="22" placeholder="내 종이게임 제목" aria-label="맵 제목" />
+          <div class="hud-right">
+            <button id="btn-ed-test" class="btn leaf sm" type="button">테스트</button>
+            <button id="btn-ed-save" class="btn yellow sm" type="button">저장·공유</button>
+          </div>
+        </header>
+
+        <div class="stage-area editor-stage">
+          <div id="ed-paper-wrap" class="paper-sheet-wrap">
+            <canvas id="ed-canvas"></canvas>
+            <div id="ed-tip" class="ed-tip">도구를 고르고 종이를 탭해서 놓으세요</div>
+          </div>
+        </div>
+
+        <!-- 선택 요소 속성 바 -->
+        <div id="ed-props" class="ed-props hidden">
+          <div class="props-row" id="prop-pattern-row">
+            <span class="prop-label">움직임</span>
+            <div class="seg-group" id="prop-pattern">
+              <button type="button" data-val="none">고정</button>
+              <button type="button" data-val="h">좌우</button>
+              <button type="button" data-val="v">상하</button>
+              <button type="button" data-val="rot">회전</button>
+            </div>
+          </div>
+          <div class="props-row" id="prop-motion-row">
+            <span class="prop-label">속도</span>
+            <div class="seg-group" id="prop-speed">
+              <button type="button" data-val="1.0">느림</button>
+              <button type="button" data-val="1.8">보통</button>
+              <button type="button" data-val="2.9">빠름</button>
+            </div>
+            <span class="prop-label sm">범위</span>
+            <div class="step-ctrl">
+              <button type="button" id="prop-range-dec">−</button>
+              <span id="prop-range-val">60</span>
+              <button type="button" id="prop-range-inc">+</button>
+            </div>
+          </div>
+          <div class="props-row hidden" id="prop-wall-row">
+            <span class="prop-label">모양</span>
+            <button type="button" id="prop-wall-flip" class="mini-btn">가로↔세로</button>
+            <span class="prop-label sm">길이</span>
+            <div class="step-ctrl">
+              <button type="button" id="prop-len-dec">−</button>
+              <span id="prop-len-val">120</span>
+              <button type="button" id="prop-len-inc">+</button>
+            </div>
+          </div>
+          <div class="props-row props-actions">
+            <button type="button" id="prop-rotate" class="mini-btn hidden">방향 돌리기</button>
+            <button type="button" id="prop-dup" class="mini-btn">복제</button>
+            <button type="button" id="prop-del" class="mini-btn coral">삭제</button>
+            <button type="button" id="prop-done" class="mini-btn paper">닫기</button>
+          </div>
+        </div>
+
+        <!-- 하단 도구 팔레트 -->
+        <nav class="tool-dock" aria-label="배치 도구">
+          <button type="button" class="tool-btn active" data-tool="select">
+            <svg><use href="#ic-hand"/></svg><span>선택</span>
+          </button>
+          <button type="button" class="tool-btn" data-tool="wall">
+            <svg><use href="#ic-floor"/></svg><span>층·벽</span>
+          </button>
+          <button type="button" class="tool-btn" data-tool="spike">
+            <svg><use href="#ic-spike"/></svg><span>가시</span>
+          </button>
+          <button type="button" class="tool-btn" data-tool="bomb">
+            <svg><use href="#ic-bomb"/></svg><span>폭탄</span>
+          </button>
+          <button type="button" class="tool-btn" data-tool="mover">
+            <svg><use href="#ic-mover"/></svg><span>움직임</span>
+          </button>
+          <button type="button" class="tool-btn" data-tool="start">
+            <svg><use href="#ic-start"/></svg><span>시작점</span>
+          </button>
+          <button type="button" class="tool-btn" data-tool="boss">
+            <svg><use href="#ic-boss"/></svg><span>보스</span>
+          </button>
+          <button type="button" class="tool-btn" data-tool="erase">
+            <svg><use href="#ic-eraser"/></svg><span>지우개</span>
+          </button>
+        </nav>
+      </section>
+
+      <!-- ================= 클리어 모달 ================= -->
+      <div id="modal-clear" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="clear-heading">
+        <div class="modal-card paper-card">
+          <div class="clear-ribbon">4층 보스 격파!</div>
+          <h2 id="clear-heading">클리어!</h2>
+          <p id="clear-map-name" class="modal-sub"></p>
+          <div class="clear-stats">
+            <div class="stat-box">
+              <span>걸린 시간</span>
+              <b id="clear-time">0.0초</b>
+            </div>
+            <div class="stat-box">
+              <span>도전 횟수</span>
+              <b id="clear-tries">1회</b>
+            </div>
+          </div>
+          <div class="modal-btns">
+            <button id="btn-clear-next" class="btn yellow wide" type="button">다음 맵 도전</button>
+            <div class="row">
+              <button id="btn-clear-retry" class="btn paper" type="button">다시 하기</button>
+              <button id="btn-clear-share" class="btn leaf" type="button">링크 공유</button>
+            </div>
+            <button id="btn-clear-list" class="btn wood wide" type="button">맵 목록으로</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= 저장·공유 모달 ================= -->
+      <div id="modal-share" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="share-heading">
+        <div class="modal-card paper-card">
+          <h2 id="share-heading">맵 공유하기</h2>
+          <p id="share-desc" class="modal-sub">링크를 열면 친구가 바로 이 맵을 플레이해요.</p>
+
+          <div id="share-author-wrap" class="field-wrap hidden">
+            <label for="share-author-input">만든이 이름</label>
+            <input id="share-author-input" type="text" maxlength="14" placeholder="예: 우리형, 연필대장" />
+            <button id="btn-confirm-publish" class="btn yellow wide" type="button">저장하고 공유 링크 만들기</button>
+          </div>
+
+          <div id="share-link-wrap" class="field-wrap">
+            <div class="link-box">
+              <input id="share-url-input" type="text" readonly aria-label="공유 링크" />
+              <button id="btn-copy-link" class="btn yellow sm" type="button">
+                <svg class="btn-ic"><use href="#ic-copy"/></svg>
+                <span>복사</span>
+              </button>
+            </div>
+            <p id="share-storage-note" class="tiny-note"></p>
+            <div class="modal-btns">
+              <button id="btn-share-play-now" class="btn leaf wide" type="button">공유된 맵 바로 플레이</button>
+              <button id="btn-share-close" class="btn paper wide" type="button">닫기</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 토스트 -->
+      <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+    </div>
+  </main>
+
+  <script type="module" src="./js/app.js?v=1.0"></script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "name": "paper-game",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "종이게임 — A4 종이 위 4층 모험 게임 만들기 & 공유 플레이",
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "dev": "node server/dev-server.mjs",
+    "start": "node server/dev-server.mjs"
+  },
+  "dependencies": {
+    "ioredis": "^5.4.2"
+  }
+}
