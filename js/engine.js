@@ -9,11 +9,13 @@ import {
   drawObstacleTrack, drawObstacle, drawBullet, drawGimmick,
   drawStartFlag, drawBoss, drawPlayer, drawParticles, getObstaclePos,
   drawPeerAvatar, drawSpeechBubble, drawEnemy, drawHeroShot
-} from './sketch.js?v=2.3';
-import { sfx } from './sfx.js?v=2.2';
+} from './sketch.js?v=2.4';
+import { sfx } from './sfx.js?v=2.4';
 
 const PLAYER_WALL_R = 13;
 const PLAYER_HIT_R = 10;
+// 물리는 항상 1초에 60번 계산 (120Hz 폰에서도 속도가 같도록)
+const STEP = 1 / 60;
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
@@ -39,6 +41,8 @@ export class GameEngine {
     this.map = null;
     this.rafId = 0;
     this.running = false;
+    this.isPaused = () => false;
+    this.acc = 0;
     this.cleared = false;
 
     this.time = 0;
@@ -53,6 +57,8 @@ export class GameEngine {
     this.collectedIds = new Set();
     this.activeCheckpointId = null;
     this.portalCd = 0;
+    this.portalLockId = null;
+    this.boostedNow = false;
     this.springActiveId = null;
     this.springAnim = 0;
 
@@ -230,7 +236,13 @@ export class GameEngine {
     c.addEventListener('pointercancel', onUp);
 
     window.addEventListener('keydown', (e) => {
-      if (!this.running || this.cleared) return;
+      if (!this.running || this.cleared || this.isPaused()) return;
+      if (e.target && e.target.closest && e.target.closest('input, textarea')) return;
+      // 스페이스가 방금 누른 버튼을 다시 누르거나 화면을 밀지 않도록
+      if (e.key === ' ' || e.key.startsWith('Arrow')) {
+        e.preventDefault();
+        if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+      }
       if (['ArrowLeft', 'a', 'A'].includes(e.key)) { this.pad.left = true; this.hasMovedOnce = true; }
       if (['ArrowRight', 'd', 'D'].includes(e.key)) { this.pad.right = true; this.hasMovedOnce = true; }
       if (['ArrowUp', 'w', 'W', ' '].includes(e.key)) {
@@ -245,6 +257,9 @@ export class GameEngine {
       if (['ArrowRight', 'd', 'D'].includes(e.key)) this.pad.right = false;
       if (['ArrowUp', 'w', 'W', ' '].includes(e.key)) this.pad.up = false;
       if (['ArrowDown', 's', 'S'].includes(e.key)) this.pad.down = false;
+    });
+    window.addEventListener('blur', () => {
+      this.pad = { left: false, right: false, up: false, down: false, jump: false };
     });
   }
 
@@ -267,6 +282,8 @@ export class GameEngine {
     this.activeCheckpointId = null;
     this.hasShield = false;
     this.portalCd = 0;
+    this.portalLockId = null;
+    this.acc = 0;
     this.pad = { left: false, right: false, up: false, down: false, jump: false };
     this.jumpQueued = false;
 
@@ -391,13 +408,33 @@ export class GameEngine {
     this.lastFrame = performance.now();
     const tick = (now) => {
       if (!this.running) return;
-      const dt = Math.min(0.04, Math.max(0.001, (now - this.lastFrame) / 1000));
+      const dt = Math.max(0, (now - this.lastFrame) / 1000);
       this.lastFrame = now;
-      this._update(dt);
+      if (this.isPaused()) this._dropInput();
+      else this._advance(dt);
       this._render();
       this.rafId = requestAnimationFrame(tick);
     };
     this.rafId = requestAnimationFrame(tick);
+  }
+
+  _advance(dt) {
+    // 60Hz 화면의 미세한 흔들림은 정확히 한 스텝으로 맞춰 끊김을 막음
+    this.acc += Math.abs(dt - STEP) < 0.003 ? STEP : Math.min(dt, 0.1);
+    while (this.acc >= STEP - 1e-6) {
+      this.acc -= STEP;
+      this._update(STEP);
+    }
+  }
+
+  _dropInput() {
+    this.dragging = false;
+    this.activePointerId = null;
+    this.lastPtr = null;
+    this.pendingDx = 0;
+    this.pendingDy = 0;
+    this.jumpQueued = false;
+    this.pad = { left: false, right: false, up: false, down: false, jump: false };
   }
 
   stop() {
@@ -480,12 +517,13 @@ export class GameEngine {
       this._emitHud();
       return false;
     }
+    const boom = ['bomb', 'pulse', 'bullet', 'boss'].includes(type);
     this.tries += 1;
-    this.shake = type === 'bomb' ? 10 : 6;
-    this._spawnBurst(this.player.x, this.player.y, type === 'bomb' ? 'bomb' : 'spike');
-    if (type === 'bomb') sfx.hitBomb();
+    this.shake = boom ? 10 : 6;
+    this._spawnBurst(this.player.x, this.player.y, boom ? 'bomb' : 'spike');
+    if (boom) sfx.hitBomb();
     else sfx.hitSpike();
-    if (navigator.vibrate) navigator.vibrate(type === 'bomb' ? 65 : 35);
+    if (navigator.vibrate) navigator.vibrate(boom ? 65 : 35);
     this.onHit(type);
     this._resetPlayer(true);
     this._emitHud();
@@ -554,6 +592,46 @@ export class GameEngine {
     }
   }
 
+  _hitsSolid(x, y, solids) {
+    return solids.some((s) => circleRectOverlap(x, y, PLAYER_WALL_R, s));
+  }
+
+  // 벽을 뚫지 않고 살짝 밀기 (바람 패드)
+  _nudge(dx, dy) {
+    const solids = this._getActiveSolids();
+    for (let i = 0; i < 2; i++) {
+      const nx = clamp(this.player.x + dx / 2, MARGIN_L + PLAYER_WALL_R, MARGIN_R - PLAYER_WALL_R);
+      const ny = clamp(this.player.y + dy / 2, MARGIN_T + PLAYER_WALL_R, MARGIN_B - PLAYER_WALL_R);
+      if (!this._hitsSolid(nx, this.player.y, solids)) this.player.x = nx;
+      if (!this._hitsSolid(this.player.x, ny, solids)) this.player.y = ny;
+    }
+  }
+
+  // 움직이는 벽·다시 나타난 벽과 겹치면 가장 가까운 빈 곳으로 빼내기
+  _unstick(solids) {
+    const { x, y } = this.player;
+    if (!this._hitsSolid(x, y, solids)) return;
+    for (let r = 1; r <= 120; r += r < 12 ? 1 : 3) {
+      for (let i = 0; i < 16; i++) {
+        const ang = -Math.PI / 2 + (i * Math.PI) / 8;
+        const nx = x + Math.cos(ang) * r;
+        const ny = y + Math.sin(ang) * r;
+        if (nx < MARGIN_L + PLAYER_WALL_R || nx > MARGIN_R - PLAYER_WALL_R) continue;
+        if (ny < MARGIN_T + PLAYER_WALL_R || ny > MARGIN_B - PLAYER_WALL_R) continue;
+        if (this._hitsSolid(nx, ny, solids)) continue;
+        this.player.x = nx;
+        this.player.y = ny;
+        return;
+      }
+    }
+  }
+
+  // 보스가 실제로 목표인 맵인지 (코인 규칙인데 코인이 없으면 보스가 목표)
+  _bossIsGoal() {
+    const rule = this.map.winRule || 'boss';
+    return Boolean(this.map.boss) && (rule === 'boss' || (rule === 'coins' && this._getCoinCounts().total === 0));
+  }
+
   _getBossPos() {
     const boss = this.map.boss;
     if (!boss) return null;
@@ -576,7 +654,7 @@ export class GameEngine {
         const period = Math.max(1.4, 3.6 - (Number(g.speed) || 1.8) * 0.45);
         const cyc = ((this.time + (Number(g.phase) || 0)) % period + period) % period;
         if (cyc / period >= 0.78 && Math.abs(this.player.x - g.x) < w / 2 - 4 && Math.abs(this.player.y - g.y) < h / 2 - 4) {
-          return this._triggerHit('bomb');
+          return this._triggerHit('pulse');
         }
       } else if (g.type === 'coin' && d < PLAYER_WALL_R + 13) {
         this.collectedIds.add(g.id);
@@ -608,6 +686,9 @@ export class GameEngine {
         sfx.checkpoint();
         this._spawnBurst(g.x, g.y, 'shield');
         this.onBanner('체크포인트 저장!');
+      } else if (g.type === 'portal' && this.portalLockId === g.id) {
+        // 도착한 포탈은 한 번 벗어나야 다시 작동 (왔다 갔다 반복 방지)
+        if (d > PLAYER_WALL_R + 18) this.portalLockId = null;
       } else if (g.type === 'portal' && this.portalCd <= 0 && d < PLAYER_WALL_R + 14) {
         const pair = g.pair || 0;
         const mates = (this.map.gimmicks || []).filter((m) => m.type === 'portal' && (m.pair || 0) === pair && m.id !== g.id);
@@ -616,6 +697,7 @@ export class GameEngine {
           this.player.x = clamp(dst.x, MARGIN_L + PLAYER_WALL_R, MARGIN_R - PLAYER_WALL_R);
           this.player.y = clamp(dst.y, MARGIN_T + PLAYER_WALL_R, MARGIN_B - PLAYER_WALL_R);
           this.portalCd = 0.6;
+          this.portalLockId = dst.id;
           this.pendingDx = 0;
           this.pendingDy = 0;
           sfx.portal();
@@ -629,16 +711,16 @@ export class GameEngine {
         if (this.map.mode === 'jump') { this.player.vy = -590; this.player.onGround = false; }
         else if (this.map.mode === 'space') { this.player.vy = -340; }
         else { this.pendingDy -= 95; }
-      } else if (g.type === 'boost' && d < PLAYER_WALL_R + 16) {
+      } else if (g.type === 'boost' && d < PLAYER_WALL_R + 16 && !this.boostedNow) {
+        this.boostedNow = true;
         const dir = g.dir || 0;
         const bx = dir === 1 ? 1 : dir === 3 ? -1 : 0;
         const by = dir === 2 ? 1 : dir === 0 ? -1 : 0;
         if (this.map.mode === 'drag') {
-          this.player.x = clamp(this.player.x + bx * 5.6, MARGIN_L + PLAYER_WALL_R, MARGIN_R - PLAYER_WALL_R);
-          this.player.y = clamp(this.player.y + by * 5.6, MARGIN_T + PLAYER_WALL_R, MARGIN_B - PLAYER_WALL_R);
+          this._nudge(bx * 5.6, by * 5.6);
         } else {
-          this.player.vx += bx * 32;
-          this.player.vy += by * 32;
+          this.player.vx += bx * 64;
+          this.player.vy += by * 64;
         }
       }
     }
@@ -646,7 +728,7 @@ export class GameEngine {
     // 2. 보스 접촉 판정 (HP 1이면 터치 즉시 클리어, 레이드 보스 HP > 1이면 접촉 시 피격!)
     const boss = this.map.boss;
     const isRaidBoss = boss && Number(boss.hp) > 1;
-    if (boss && (winRule === 'boss' || (winRule === 'coins' && this._getCoinCounts().total === 0))) {
+    if (this._bossIsGoal()) {
       const bp = this._getBossPos();
       const br = (boss.r || 28) * 0.94;
       if (Math.hypot(this.player.x - bp.x, this.player.y - bp.y) <= PLAYER_WALL_R + br) {
@@ -654,7 +736,7 @@ export class GameEngine {
           this._triggerClear();
           return true;
         }
-        return this._triggerHit('bomb');
+        return this._triggerHit('boss');
       }
     }
 
@@ -673,7 +755,7 @@ export class GameEngine {
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
       if (Math.hypot(this.player.x - e.x, this.player.y - e.y) < PLAYER_HIT_R + (e.r || 12) * 0.85) {
-        return this._triggerHit('mover');
+        return this._triggerHit('enemy');
       }
     }
 
@@ -682,7 +764,7 @@ export class GameEngine {
       const b = this.bullets[i];
       if (Math.hypot(this.player.x - b.x, this.player.y - b.y) < PLAYER_HIT_R + (b.r || 6)) {
         this.bullets.splice(i, 1);
-        return this._triggerHit('bomb');
+        return this._triggerHit('bullet');
       }
     }
 
@@ -697,7 +779,7 @@ export class GameEngine {
       if (d < bestD) { bestD = d; best = { kind: 'enemy', ref: e, x: e.x, y: e.y }; }
     }
     const boss = this.map.boss;
-    if (boss && Number(boss.hp) > 1 && this.bossHp > 0 && (this.map.winRule || 'boss') === 'boss') {
+    if (boss && Number(boss.hp) > 1 && this.bossHp > 0 && this._bossIsGoal()) {
       const bp = this._getBossPos();
       const d = Math.hypot(bp.x - x, bp.y - y);
       if (d < bestD) { bestD = d; best = { kind: 'boss', ref: boss, x: bp.x, y: bp.y }; }
@@ -853,7 +935,7 @@ export class GameEngine {
 
     // 5. 레이드 보스 탄막 발사 (HP > 1일 때)
     const boss = this.map.boss;
-    if (boss && Number(boss.hp) > 1 && this.bossHp > 0 && this.hasMovedOnce && (this.map.winRule || 'boss') === 'boss') {
+    if (boss && Number(boss.hp) > 1 && this.bossHp > 0 && this.hasMovedOnce && this._bossIsGoal()) {
       this.bossShotCd -= dt;
       if (this.bossShotCd <= 0) {
         const bp = this._getBossPos();
@@ -903,7 +985,7 @@ export class GameEngine {
         }
       }
       // 레이드 보스 명중
-      if (!hit && boss && Number(boss.hp) > 1 && this.bossHp > 0) {
+      if (!hit && boss && Number(boss.hp) > 1 && this.bossHp > 0 && this._bossIsGoal()) {
         const bp = this._getBossPos();
         if (Math.hypot(b.x - bp.x, b.y - bp.y) < (boss.r || 28) + b.r) {
           this.bossHp = Math.max(0, this.bossHp - b.dmg);
@@ -991,6 +1073,7 @@ export class GameEngine {
 
     const solids = this._getActiveSolids();
     const mode = this.map.mode || 'drag';
+    this.boostedNow = false;
 
     if (!this.cleared) {
       if (this.hasMovedOnce || this._hasBase()) {
@@ -1003,6 +1086,7 @@ export class GameEngine {
 
       this._updateTurretsAndFollowers(dt, solids);
       this._updateUmsCombat(dt, solids);
+      this._unstick(solids);
 
       if (mode === 'drag') {
         let dx = this.pendingDx;
@@ -1041,7 +1125,7 @@ export class GameEngine {
         if (this.player.onGround) this.player.coyote = 0.11;
         else this.player.coyote = Math.max(0, this.player.coyote - dt);
         if (this.jumpQueued && this.player.coyote > 0) {
-          this.player.vy = -445; this.player.onGround = false; this.player.coyote = 0; this._standingWallId = null; sfx.jump();
+          this.player.vy = -460; this.player.onGround = false; this.player.coyote = 0; this._standingWallId = null; sfx.jump();
         }
         this.jumpQueued = false;
         this.player.vy = Math.min(640, this.player.vy + 1060 * dt);

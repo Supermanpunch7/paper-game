@@ -4,9 +4,9 @@ import {
   PAPER_W, PAPER_H, MARGIN_L, MARGIN_R, MARGIN_T, MARGIN_B,
   drawPaperBase, drawWall, drawObstacleTrack, drawObstacle, drawGimmick,
   drawStartFlag, drawBoss
-} from './sketch.js?v=2.3';
-import { createFourFloorWalls } from './maps-seed.js?v=2.3';
-import { sfx } from './sfx.js?v=2.2';
+} from './sketch.js?v=2.4';
+import { createFourFloorWalls } from './maps-seed.js?v=2.4';
+import { sfx } from './sfx.js?v=2.4';
 
 const MAX_WALLS = 120;
 const MAX_OBS = 120;
@@ -88,7 +88,10 @@ export class MapEditor {
 
   undo() {
     if (!this.undoStack.length) return;
+    const savedId = this.map && this.map.id;
     this.map = JSON.parse(this.undoStack.pop());
+    // 저장한 뒤 되돌려도 같은 맵으로 이어서 저장
+    if (!this.map.id && savedId) this.map.id = savedId;
     this.selected = null;
     sfx.tap();
     this.onSelectChange(null);

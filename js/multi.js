@@ -55,6 +55,7 @@ export class RoomClient {
     this.online = false;
     this.persistent = false;
     this.timer = 0;
+    this.syncing = false;
 
     this.pendingEmote = '';
     this.myEmote = '';
@@ -134,8 +135,8 @@ export class RoomClient {
     if (!clean) return null;
     try {
       const res = await fetch(`./api/room?code=${encodeURIComponent(clean)}`);
-      if (!res.ok || !(res.headers.get('content-type') || '').includes('json')) return null;
-      this.online = true;
+      this.online = (res.headers.get('content-type') || '').includes('json');
+      if (!res.ok || !this.online) return null;
       return await res.json();
     } catch {
       this.online = false;
@@ -227,6 +228,9 @@ export class RoomClient {
       return;
     }
 
+    if (this.syncing) return;
+    this.syncing = true;
+    const code = this.code;
     const emoteToSend = this.pendingEmote;
     this.pendingEmote = '';
     try {
@@ -248,6 +252,7 @@ export class RoomClient {
       });
       if (!res.ok) return;
       const data = await res.json();
+      if (this.code !== code) return; // 기다리는 사이 방에서 나감
       this.persistent = Boolean(data.persistent);
       const allPeers = Array.isArray(data.peers) ? data.peers : [];
       const others = allPeers.filter((p) => p.pid !== this.pid);
@@ -261,7 +266,9 @@ export class RoomClient {
       this.onPeers(others);
       this.onStatus({ active: true, code: this.code, count: others.length + 1, online: true, peers: others });
     } catch {
-      this._emitLocalPeers();
+      if (this.code === code) this._emitLocalPeers();
+    } finally {
+      this.syncing = false;
     }
   }
 
@@ -282,6 +289,7 @@ export class RoomClient {
       this.bc = null;
     }
     this.code = '';
+    this.online = false;
     this.peers = [];
     this.bcPeers.clear();
     this.seenEmoteAt.clear();

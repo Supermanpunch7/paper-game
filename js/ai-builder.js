@@ -1,7 +1,7 @@
 // AI 자동 맵 생성기 & 빈 공간 스마트 자동 배치기
 // 한국어 프롬프트와 프리셋을 분석해 플레이 가능한 게임 구조·물리·기믹·장애물을 자동 설계
 
-import { PAPER_W, PAPER_H, MARGIN_L, MARGIN_R, MARGIN_T, MARGIN_B } from './sketch.js?v=2.3';
+import { PAPER_W, PAPER_H, MARGIN_L, MARGIN_R, MARGIN_T, MARGIN_B } from './sketch.js?v=2.4';
 
 let aiSeq = 1;
 const nid = (p) => `${p}a${Date.now().toString(36).slice(-4)}${aiSeq++}`;
@@ -258,7 +258,7 @@ export function generateAiMap(prompt = '', currentPaper = 'white') {
 
     walls.push({ id: nid('w'), x: 10, y: 495, w: 285, h: 12, kind: 'solid' });
     walls.push({ id: nid('w'), x: 95, y: 350, w: 285, h: 12, kind: 'solid' });
-    walls.push({ id: nid('w'), x: 10, y: 210, w: 285, h: 12, kind: 'solid' });
+    walls.push({ id: nid('w'), x: 95, y: 210, w: 285, h: 12, kind: 'solid' });
     // 보스 방 세로 벽 + 자물쇠 문
     walls.push({ id: nid('w'), x: 248, y: 10, w: 12, h: 132, kind: 'solid' });
     gimmicks.push({ id: nid('g'), type: 'door', x: 254, y: 176, w: 22, h: 62, size: 22 });

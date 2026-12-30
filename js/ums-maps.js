@@ -251,7 +251,7 @@ export const UMS_MAPS = [
     walls: [
       { id: 'w1', x: 10, y: 500, w: 265, h: 12, kind: 'solid' },
       { id: 'w2', x: 115, y: 356, w: 265, h: 12, kind: 'solid' },
-      { id: 'w3', x: 10, y: 210, w: 265, h: 12, kind: 'solid' },
+      { id: 'w3', x: 115, y: 210, w: 265, h: 12, kind: 'solid' },
       { id: 'w4', x: 246, y: 10, w: 12, h: 132, kind: 'solid' },
       { id: 'w5', x: 150, y: 512, w: 12, h: 72, kind: 'solid' }
     ],

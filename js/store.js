@@ -1,6 +1,6 @@
 // 맵 저장소 + v2 공유 링크 인코딩/디코딩(v1 하위호환) + Vercel API & Graceful Fallback
 
-import { SEED_MAPS } from './maps-seed.js?v=2.3';
+import { SEED_MAPS } from './maps-seed.js?v=2.4';
 
 const KEY_USER_MAPS = 'paper_game_user_maps_v2';
 const KEY_LOCAL_PLAYS = 'paper_game_local_plays_v1';
@@ -105,7 +105,8 @@ export function encodeMapToParam(map) {
       Math.max(0, WALL_KINDS.indexOf(w.kind || 'solid')),
       Math.max(0, PATS.indexOf(w.pattern || 'none')),
       Math.round(w.range || 0),
-      Math.round((Number(w.speed) || 1.6) * 10)
+      Math.round((Number(w.speed) || 1.6) * 10),
+      Math.round((Number(w.phase) || 0) * 10)
     ]),
     (map.obstacles || []).slice(0, 120).map((o) => [
       Math.max(0, OBS_TYPES.indexOf(o.type)),
@@ -189,7 +190,8 @@ export function decodeMapFromParam(param) {
         kind: WALL_KINDS[w[4]] || 'solid',
         pattern: PATS[w[5]] || 'none',
         range: w[6] || 0,
-        speed: (w[7] || 16) / 10
+        speed: (w[7] || 16) / 10,
+        phase: (w[8] || 0) / 10
       })),
       obstacles: (obsRaw || []).map((o, i) => ({
         id: 'o' + i,
@@ -305,6 +307,27 @@ export function sanitizeMap(raw) {
   };
 }
 
+// ===== 그리던 맵 임시 보관 (저장 안 하고 나가거나 앱이 꺼져도 이어 그리기) =====
+const KEY_DRAFTS = 'paper_game_drafts_v1';
+
+export function saveDraft(map) {
+  const drafts = readJson(KEY_DRAFTS, {});
+  drafts[map.id || 'new'] = { at: Date.now(), map };
+  const keep = Object.entries(drafts).sort((a, b) => b[1].at - a[1].at).slice(0, 10);
+  writeJson(KEY_DRAFTS, Object.fromEntries(keep));
+}
+
+export function loadDraft(id) {
+  const d = readJson(KEY_DRAFTS, {})[id || 'new'];
+  return d && d.map ? { ...sanitizeMap(d.map), author: String(d.map.author || '') } : null;
+}
+
+export function clearDraft(id) {
+  const drafts = readJson(KEY_DRAFTS, {});
+  delete drafts[id || 'new'];
+  writeJson(KEY_DRAFTS, drafts);
+}
+
 let serverAvailable = null;
 let serverPersistent = false;
 
@@ -316,7 +339,9 @@ async function apiFetch(path, options) {
       headers: { 'Content-Type': 'application/json', ...(options && options.headers) }
     });
     if (!res.ok) {
-      if (res.status === 404 || res.status === 405) serverAvailable = false;
+      // 서버가 JSON으로 답한 404는 "그 맵이 없음"일 뿐, 서버가 없는 것은 아님
+      const isApi = (res.headers.get('content-type') || '').includes('application/json');
+      if (!isApi && (res.status === 404 || res.status === 405)) serverAvailable = false;
       return null;
     }
     const ct = res.headers.get('content-type') || '';
@@ -327,7 +352,7 @@ async function apiFetch(path, options) {
     serverAvailable = true;
     return await res.json();
   } catch {
-    serverAvailable = false;
+    // 잠깐 끊긴 것일 수 있으니 다음에 다시 시도
     return null;
   }
 }

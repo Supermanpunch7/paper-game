@@ -1,17 +1,18 @@
 // 종이게임 스튜디오 메인 컨트롤러 (맵 목록 / 플레이 / 스튜디오 에디터 / 종이색 / 규칙 / AI 자동 배치 / 공유)
 
-import { createBlankEditorMap } from './maps-seed.js?v=2.3';
-import { renderThumbnail, PAPER_THEMES, getTheme, EMOTE_LIST } from './sketch.js?v=2.3';
-import { GameEngine } from './engine.js?v=2.3';
-import { MapEditor } from './editor.js?v=2.3';
-import { generateAiMap, aiAutoPopulate } from './ai-builder.js?v=2.3';
-import { RoomClient } from './multi.js?v=2.0';
-import { NotifyCenter } from './notify.js?v=2.2';
-import { sfx } from './sfx.js?v=2.2';
+import { createBlankEditorMap } from './maps-seed.js?v=2.4';
+import { renderThumbnail, PAPER_THEMES, getTheme, EMOTE_LIST } from './sketch.js?v=2.4';
+import { GameEngine } from './engine.js?v=2.4';
+import { MapEditor } from './editor.js?v=2.4';
+import { generateAiMap, aiAutoPopulate } from './ai-builder.js?v=2.4';
+import { RoomClient } from './multi.js?v=2.4';
+import { NotifyCenter } from './notify.js?v=2.4';
+import { sfx } from './sfx.js?v=2.4';
 import {
   fetchAllMaps, loadMapFromUrl, publishMap, recordPlay, sanitizeMap,
-  buildShareUrl, getMyMapIds, getSavedAuthor, setSavedAuthor
-} from './store.js?v=2.3';
+  buildShareUrl, getMyMapIds, getSavedAuthor, setSavedAuthor,
+  saveDraft, loadDraft, clearDraft
+} from './store.js?v=2.4';
 
 const $ = (id) => document.getElementById(id);
 
@@ -75,7 +76,50 @@ function applyStagePaperBg(areaEl, themeId) {
   areaEl.style.setProperty('--stage-bg', theme.bg2);
 }
 
+// 저장 안 한 그림을 기기에 보관
+function keepDraft() {
+  if (state.view !== 'editor' || !editor.map || !editor.undoStack.length || state.draftSaved) return;
+  const m = editor.getMap();
+  m.title = $('ed-title').value.trim() || '내 종이 게임';
+  saveDraft(m);
+}
+
+function goList() {
+  if (window.location.search) window.history.replaceState(window.history.state, '', window.location.pathname);
+  switchView('list');
+  return refreshList();
+}
+
+// 화면의 뒤로 버튼도 폰의 뒤로가기와 같은 길로 (기록이 쌓이지 않도록)
+function leaveToList() {
+  if (window.history.state && window.history.state.pg === 'in') window.history.back();
+  else goList();
+}
+
+window.addEventListener('popstate', () => {
+  if (state.view === 'list') return;
+  const stay = () => window.history.pushState({ pg: 'in' }, '');
+  const modal = document.querySelector('.modal:not(.hidden)');
+  if (modal && modal.id !== 'modal-clear') {
+    modal.classList.add('hidden');
+    stay();
+    return;
+  }
+  if (modal) modal.classList.add('hidden');
+  if (state.view === 'play' && state.testingFromEditor) {
+    state.testingFromEditor = false;
+    switchView('editor');
+    stay();
+    return;
+  }
+  goList();
+});
+
 function switchView(next) {
+  keepDraft();
+  if (next !== 'list' && !(window.history.state && window.history.state.pg === 'in')) {
+    window.history.pushState({ pg: 'in' }, '');
+  }
   state.view = next;
   ['list', 'play', 'editor'].forEach((v) => {
     $(`view-${v}`).classList.toggle('active', v === next);
@@ -206,12 +250,18 @@ function syncRoomUi() {
     listEl.innerHTML = '';
     const meChip = document.createElement('span');
     meChip.className = 'peer-chip';
-    meChip.innerHTML = `<i class="peer-dot" style="background:${room.color}"></i>${room.name} (나)`;
+    const fill = (chip, color, name) => {
+      const dot = document.createElement('i');
+      dot.className = 'peer-dot';
+      dot.style.background = color;
+      chip.append(dot, name);
+    };
+    fill(meChip, room.color, `${room.name} (나)`);
     listEl.appendChild(meChip);
     for (const p of st.peers || []) {
       const ch = document.createElement('span');
       ch.className = 'peer-chip';
-      ch.innerHTML = `<i class="peer-dot" style="background:${p.color || '#ff7a45'}"></i>${p.name || '친구'}`;
+      fill(ch, p.color || '#ff7a45', p.name || '친구');
       listEl.appendChild(ch);
     }
   }
@@ -267,7 +317,10 @@ const engine = new GameEngine($('play-canvas'), {
         : type === 'mover' ? '앗! 톱니에 걸렸다!'
           : type === 'pulse' ? '펑! 바운드 폭발!'
             : type === 'enemy' ? '적 러쉬에 당했다!'
-              : '아야! 가시다!'
+              : type === 'bullet' ? '으악! 총알에 맞았다!'
+                : type === 'turret' ? '쿵! 대포에 부딪혔다!'
+                  : type === 'boss' ? '보스에게 부딪혔다!'
+                    : '아야! 가시다!'
     );
   },
   onBanner: (msg) => showPlayBanner(msg),
@@ -297,11 +350,16 @@ const engine = new GameEngine($('play-canvas'), {
   }
 });
 
+engine.isPaused = () => Boolean(document.querySelector('.modal:not(.hidden):not(#modal-clear)'));
+
 // ================= 스튜디오 에디터 =================
 const editor = new MapEditor($('ed-canvas'), {
   onTip: (txt) => { $('ed-tip').textContent = txt; },
   onSelectChange: (sel) => renderPropsBar(sel),
-  onUndoChange: (canUndo) => { $('btn-ed-undo').disabled = !canUndo; }
+  onUndoChange: (canUndo) => {
+    state.draftSaved = false;
+    $('btn-ed-undo').disabled = !canUndo;
+  }
 });
 
 function syncStudioMetaUi() {
@@ -479,6 +537,8 @@ function renderMapList() {
 
 // ================= 플레이 화면 =================
 async function openPlay(map, { fromEditor = false } = {}) {
+  // 다른 맵으로 넘어가면 이전 맵의 방에서는 나옴 (친구가 엉뚱한 위치에 보이지 않도록)
+  if (room.code && (!room.map || room.map.id !== map.id)) room.leave();
   state.currentMap = map;
   state.testingFromEditor = fromEditor;
 
@@ -545,7 +605,8 @@ async function openPlay(map, { fromEditor = false } = {}) {
 
 // ================= 에디터 열기 =================
 function openEditor(existingMap) {
-  const draft = existingMap ? JSON.parse(JSON.stringify(existingMap)) : createBlankEditorMap();
+  const kept = loadDraft(existingMap && existingMap.id);
+  const draft = kept || (existingMap ? JSON.parse(JSON.stringify(existingMap)) : createBlankEditorMap());
   state.editorDraft = draft;
   $('ed-title').value = draft.title || '내 종이 게임';
   editor.load(draft);
@@ -553,6 +614,7 @@ function openEditor(existingMap) {
   selectDockCat('basic');
   selectTool('wall');
   switchView('editor');
+  if (kept) showToast('그리던 맵을 이어서 열었어요!');
 }
 
 function selectDockCat(cat) {
@@ -628,11 +690,24 @@ function openShareModalForExisting(map) {
   $('modal-share').classList.remove('hidden');
 }
 
+// 규칙에 꼭 필요한 요소가 빠져 절대 깰 수 없는 맵인지 확인
+function unwinnableReason(m) {
+  if (m.winRule === 'kill' && !(m.gimmicks || []).some((g) => g.type === 'spawner')) {
+    return '적 소환기가 없어서 깰 수 없어요! 유즈맵 탭에서 놓아주세요';
+  }
+  return '';
+}
+
 function openPublishModalFromEditor() {
   const title = $('ed-title').value.trim() || '내 종이 게임';
   const draft = editor.getMap();
   draft.title = title;
   state.editorDraft = draft;
+  const warn = unwinnableReason(draft);
+  if (warn) {
+    showToast(warn);
+    return;
+  }
 
   $('share-heading').textContent = '내 맵 저장하고 공유하기';
   $('share-desc').textContent = '저장하면 목록에 올라가고 공유 링크가 바로 생겨요.';
@@ -728,9 +803,7 @@ function bindEvents() {
       switchView('editor');
       return;
     }
-    if (window.location.search) window.history.replaceState({}, '', window.location.pathname);
-    switchView('list');
-    await refreshList();
+    leaveToList();
   });
   $('btn-play-return-edit').addEventListener('click', () => {
     sfx.tap();
@@ -745,9 +818,7 @@ function bindEvents() {
   $('btn-clear-share').addEventListener('click', () => { $('modal-clear').classList.add('hidden'); if (state.currentMap) openShareModalForExisting(state.currentMap); });
   $('btn-clear-list').addEventListener('click', async () => {
     $('modal-clear').classList.add('hidden');
-    if (window.location.search) window.history.replaceState({}, '', window.location.pathname);
-    switchView('list');
-    await refreshList();
+    leaveToList();
   });
   $('btn-clear-next').addEventListener('click', () => {
     $('modal-clear').classList.add('hidden');
@@ -758,13 +829,15 @@ function bindEvents() {
   });
 
   // 에디터 상단 & 스튜디오 바
-  $('btn-ed-back').addEventListener('click', async () => { sfx.tap(); switchView('list'); await refreshList(); });
+  $('btn-ed-back').addEventListener('click', async () => { sfx.tap(); leaveToList(); });
   $('btn-ed-test').addEventListener('click', () => {
     sfx.tap();
     const draft = editor.getMap();
     draft.title = $('ed-title').value.trim() || '내 종이 게임';
     state.editorDraft = draft;
+    const warn = unwinnableReason(draft);
     openPlay(draft, { fromEditor: true });
+    if (warn) showToast(warn);
   });
   $('btn-ed-save').addEventListener('click', () => { sfx.tap(); openPublishModalFromEditor(); });
 
@@ -929,7 +1002,10 @@ function bindEvents() {
       state.lastSharedMap = map;
       state.lastShareUrl = shareUrl;
       state.editorDraft = map;
+      clearDraft(draft.id);
+      clearDraft(map.id);
       editor.load(map, { resetUndo: false });
+      state.draftSaved = true;
       syncStudioMetaUi();
 
       $('share-author-wrap').classList.add('hidden');
@@ -1095,11 +1171,9 @@ function bindEvents() {
       return;
     }
     const info = await room.fetchRoomInfo(code);
-    const targetMap = (info && info.map)
-      ? sanitizeMap(info.map)
-      : state.maps[0];
+    const targetMap = info && info.map ? sanitizeMap(info.map) : null;
     if (!targetMap) {
-      showToast('방을 찾지 못했어요. 초대 링크로 접속해 보세요!');
+      showToast(room.online ? '그런 방이 없어요. 코드를 확인해 주세요!' : '지금은 초대 링크로만 들어갈 수 있어요!');
       return;
     }
     $('modal-join').classList.add('hidden');
@@ -1117,6 +1191,8 @@ function bindEvents() {
 }
 
 async function boot() {
+  document.addEventListener('visibilitychange', () => { if (document.hidden) keepDraft(); });
+  window.addEventListener('pagehide', keepDraft);
   syncSoundUi();
   bindEvents();
   const params = new URLSearchParams(window.location.search);
