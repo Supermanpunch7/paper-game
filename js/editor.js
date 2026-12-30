@@ -6,7 +6,7 @@ import {
   drawStartFlag, drawBoss
 } from './sketch.js?v=2.0';
 import { createFourFloorWalls } from './maps-seed.js?v=2.0';
-import { sfx } from './sfx.js?v=2.0';
+import { sfx } from './sfx.js?v=2.2';
 
 const MAX_WALLS = 120;
 const MAX_OBS = 120;

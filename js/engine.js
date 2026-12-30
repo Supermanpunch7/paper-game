@@ -10,7 +10,7 @@ import {
   drawStartFlag, drawBoss, drawPlayer, drawParticles, getObstaclePos,
   drawPeerAvatar, drawSpeechBubble
 } from './sketch.js?v=2.0';
-import { sfx } from './sfx.js?v=2.0';
+import { sfx } from './sfx.js?v=2.2';
 
 const PLAYER_WALL_R = 13;
 const PLAYER_HIT_R = 10;

@@ -1,12 +1,13 @@
 // 종이게임 스튜디오 메인 컨트롤러 (맵 목록 / 플레이 / 스튜디오 에디터 / 종이색 / 규칙 / AI 자동 배치 / 공유)
 
 import { createBlankEditorMap } from './maps-seed.js?v=2.0';
-import { renderThumbnail, PAPER_THEMES, getTheme } from './sketch.js?v=2.0';
-import { GameEngine } from './engine.js?v=2.0';
-import { MapEditor } from './editor.js?v=2.0';
+import { renderThumbnail, PAPER_THEMES, getTheme, EMOTE_LIST } from './sketch.js?v=2.0';
+import { GameEngine } from './engine.js?v=2.2';
+import { MapEditor } from './editor.js?v=2.2';
 import { generateAiMap, aiAutoPopulate } from './ai-builder.js?v=2.0';
 import { RoomClient } from './multi.js?v=2.0';
-import { sfx } from './sfx.js?v=2.0';
+import { NotifyCenter } from './notify.js?v=2.2';
+import { sfx } from './sfx.js?v=2.2';
 import {
   fetchAllMaps, loadMapFromUrl, publishMap, recordPlay, sanitizeMap,
   buildShareUrl, getMyMapIds, getSavedAuthor, setSavedAuthor
@@ -26,11 +27,14 @@ const state = {
   editorDraft: null,
   lastSharedMap: null,
   lastShareUrl: '',
-  roomStatus: { active: false, code: '', count: 1, online: false, peers: [] }
+  roomStatus: { active: false, code: '', count: 1, online: false, peers: [] },
+  knownPeerIds: new Set(),
+  notifBarUrl: ''
 };
 
 let toastTimer = 0;
 let bannerTimer = 0;
+let notifBarTimer = 0;
 
 function showToast(msg) {
   const el = $('toast');
@@ -38,6 +42,17 @@ function showToast(msg) {
   el.classList.remove('hidden');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.add('hidden'), 2200);
+}
+
+function showNotifBar(item) {
+  const bar = $('notif-bar');
+  $('notif-bar-title').textContent = item.title || '종이게임';
+  $('notif-bar-msg').textContent = item.body || '';
+  state.notifBarUrl = item.url || '';
+  bar.classList.remove('hidden');
+  sfx.bell();
+  clearTimeout(notifBarTimer);
+  notifBarTimer = setTimeout(() => bar.classList.add('hidden'), 4200);
 }
 
 function showPlayBanner(msg) {
@@ -68,26 +83,99 @@ function switchView(next) {
   if (next === 'play') {
     editor.stop();
     engine.start();
+    sfx.setBgmMode('play');
   } else if (next === 'editor') {
     engine.stop();
     room.leave();
     editor.start();
+    sfx.setBgmMode('lobby');
   } else {
     engine.stop();
     room.leave();
     editor.stop();
+    sfx.setBgmMode('lobby');
   }
 }
 
-// ================= 멀티플레이 방 & 이모티콘 =================
+// ================= 멀티플레이 방 & 알림바 =================
 const room = new RoomClient({
-  onPeers: (peers) => engine.setPeers(peers),
-  onPeerEmote: () => sfx.tap(),
+  onPeers: (peers) => {
+    engine.setPeers(peers);
+    // 새 친구 입장 감지 시 알림바 발송
+    for (const p of peers) {
+      if (!state.knownPeerIds.has(p.pid)) {
+        state.knownPeerIds.add(p.pid);
+        notify.pushLocal({
+          title: `방 ${room.code} 친구 입장!`,
+          body: `${p.name || '친구'}님이 같이 놀러 들어왔어요`,
+          tag: 'room-join'
+        });
+      }
+    }
+    if (peers.length === 0) state.knownPeerIds.clear();
+  },
+  onPeerEmote: (name, emoteId) => {
+    sfx.emote();
+    const em = EMOTE_LIST.find((e) => e.id === emoteId);
+    notify.pushLocal({
+      title: `${name || '친구'}의 이모티콘`,
+      body: `"${em ? em.label : emoteId}" 이모티콘을 보냈어요!`,
+      tag: 'room-emote'
+    });
+  },
   onStatus: (st) => {
     state.roomStatus = st;
     syncRoomUi();
   }
 });
+
+const notify = new NotifyCenter({
+  pid: room.pid,
+  onBar: (item) => showNotifBar(item),
+  onUnread: (n) => $('notify-dot').classList.toggle('hidden', n <= 0),
+  onInstallReady: () => syncNotifyModalUi(),
+  onOpenUrl: (url) => {
+    if (url && url !== window.location.href) window.location.href = url;
+  }
+});
+
+function syncNotifyModalUi() {
+  const on = notify.isEnabled();
+  const perm = notify.getPermission();
+  $('notify-status-txt').textContent = on
+    ? '폰 알림바: 켜짐 (활성)'
+    : perm === 'denied'
+      ? '폰 알림바: 브라우저에서 차단됨'
+      : '폰 알림바: 꺼짐';
+  $('btn-notify-toggle').textContent = on ? '알림 끄기' : '알림 켜기';
+
+  const installBtn = $('btn-install-app');
+  if (notify.isStandalone()) {
+    installBtn.textContent = '이미 앱으로 설치되어 있어요';
+    installBtn.disabled = true;
+  } else {
+    installBtn.disabled = false;
+    installBtn.textContent = notify.canInstall() ? '홈 화면에 앱 바로 설치' : '홈 화면에 앱 설치 안내';
+  }
+
+  const listEl = $('notify-list');
+  const items = notify.getItems();
+  listEl.innerHTML = '';
+  if (!items.length) {
+    listEl.innerHTML = '<div class="notif-item"><b>알림 내역 없음</b><span>친구 초대나 이모티콘이 오면 여기에 쌓여요.</span></div>';
+    return;
+  }
+  items.slice(0, 8).forEach((it) => {
+    const row = document.createElement('div');
+    row.className = 'notif-item';
+    const b = document.createElement('b');
+    b.textContent = it.title;
+    const s = document.createElement('span');
+    s.textContent = it.body;
+    row.append(b, s);
+    listEl.appendChild(row);
+  });
+}
 
 function buildInviteUrl(code, map) {
   const baseUrl = buildShareUrl(map, { forceCompact: !room.persistent });
@@ -753,10 +841,74 @@ function bindEvents() {
     btn.addEventListener('click', () => {
       const id = btn.dataset.emote;
       if (!id) return;
-      sfx.tap();
+      sfx.emote();
       engine.setMyEmote(id);
       room.sendEmote(id);
     });
+  });
+
+  // 알림 · 알림바 · 앱 설치 모달
+  $('btn-notify').addEventListener('click', () => {
+    sfx.tap();
+    notify.markAllRead();
+    syncNotifyModalUi();
+    $('modal-notify').classList.remove('hidden');
+  });
+  $('btn-notify-close').addEventListener('click', () => $('modal-notify').classList.add('hidden'));
+
+  $('btn-notify-toggle').addEventListener('click', async () => {
+    const res = await notify.togglePermission();
+    syncNotifyModalUi();
+    if (!res.ok) {
+      showToast(res.reason || '알림 권한을 확인해 주세요');
+      return;
+    }
+    if (res.enabled) {
+      await notify.pushLocal({
+        title: '종이게임 알림 켜짐!',
+        body: '이제 친구 초대와 이모티콘 소식을 알림바로 받아요.',
+        tag: 'notify-on',
+        forceOs: true
+      });
+    } else {
+      showToast('폰 알림바 알림을 껐어요');
+    }
+  });
+
+  $('btn-notify-test').addEventListener('click', async () => {
+    if (!notify.isEnabled()) {
+      const res = await notify.togglePermission();
+      syncNotifyModalUi();
+      if (!res.ok) {
+        showToast(res.reason || '먼저 알림 권한을 허용해 주세요!');
+        return;
+      }
+    }
+    await notify.pushLocal({
+      title: '종이게임 알림바 테스트',
+      body: '오징어땅콩·소리재처럼 알림바가 잘 작동해요!',
+      tag: 'notify-test',
+      forceOs: true
+    });
+    syncNotifyModalUi();
+  });
+
+  $('btn-install-app').addEventListener('click', async () => {
+    sfx.tap();
+    if (notify.canInstall()) {
+      const res = await notify.promptInstall();
+      syncNotifyModalUi();
+      if (res && res.outcome === 'accepted') showToast('홈 화면에 종이게임을 설치하고 있어요!');
+    } else {
+      showToast('브라우저 우측 상단 ⋮ 메뉴 → "앱 설치"를 눌러주세요!');
+    }
+  });
+
+  $('notif-bar').addEventListener('click', () => {
+    $('notif-bar').classList.add('hidden');
+    if (state.notifBarUrl && state.notifBarUrl !== window.location.href) {
+      window.location.href = state.notifBarUrl;
+    }
   });
 
   // 친구 초대 / 같이하기 방 모달
@@ -838,7 +990,7 @@ function bindEvents() {
   });
 
   // 모달 바깥 클릭 닫기
-  ['modal-share', 'modal-paper', 'modal-rules', 'modal-ai', 'modal-invite', 'modal-join'].forEach((id) => {
+  ['modal-share', 'modal-paper', 'modal-rules', 'modal-ai', 'modal-invite', 'modal-join', 'modal-notify'].forEach((id) => {
     $(id).addEventListener('click', (e) => {
       if (e.target === $(id)) $(id).classList.add('hidden');
     });

@@ -1,0 +1,26 @@
+{
+  "name": "종이게임",
+  "short_name": "종이게임",
+  "description": "흰 종이 위에 나만의 손그림 게임을 만들고 친구와 같이 노는 스튜디오",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffca28",
+  "theme_color": "#3b2414",
+  "lang": "ko",
+  "icons": [
+    {
+      "src": "./icon-192.png?v=2.2",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png?v=2.2",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -571,3 +571,114 @@ button {
   border: 1.5px solid var(--ink);
 }
 
+/* 알림 버튼 빨간 점 배지 */
+.bell-btn {
+  position: relative;
+}
+.bell-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--coral);
+  border: 1.5px solid #fff;
+}
+
+/* 상단 인앱 알림바 (오징어땅콩·소리재 방식) */
+.notif-bar {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: calc(var(--st) + 8px);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 2.5px solid var(--ink);
+  border-radius: 14px;
+  background: #fffdf7;
+  color: var(--ink);
+  text-align: left;
+  box-shadow: inset 0 -3px 0 #e6dfd0, 0 6px 18px rgba(0, 0, 0, 0.42);
+  animation: slide-down 0.2s ease-out;
+}
+@keyframes slide-down {
+  from { transform: translateY(-22px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+.notif-bar-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  border: 2px solid var(--ink);
+  flex: none;
+}
+.notif-bar-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.notif-bar-body strong {
+  font-size: 13px;
+  color: var(--ink);
+}
+.notif-bar-body span {
+  font-size: 12px;
+  color: var(--ink-soft);
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 알림 센터 목록 */
+.notif-status-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  background: #f8f4e8;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+}
+.notif-status-box span {
+  font-size: 12.5px;
+  color: var(--ink);
+}
+.notif-list {
+  margin-top: 10px;
+  max-height: 170px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+}
+.notif-item {
+  padding: 8px 10px;
+  border: 1.8px solid rgba(36, 30, 26, 0.22);
+  border-radius: 10px;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.notif-item b {
+  font-size: 12px;
+  color: var(--ink);
+}
+.notif-item span {
+  font-size: 11.5px;
+  color: var(--ink-soft);
+  font-weight: 700;
+}
+
+

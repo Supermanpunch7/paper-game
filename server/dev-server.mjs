@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import mapsHandler from '../api/maps.mjs';
 import roomHandler from '../api/room.mjs';
+import pushHandler from '../api/push.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -17,6 +18,7 @@ const MIME = {
   '.js': 'application/javascript; charset=utf-8',
   '.mjs': 'application/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon'
@@ -30,6 +32,9 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname === '/api/room') {
     return roomHandler(req, res);
+  }
+  if (url.pathname === '/api/push') {
+    return pushHandler(req, res);
   }
 
   let relPath = decodeURIComponent(url.pathname);

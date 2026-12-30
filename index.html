@@ -6,11 +6,20 @@
   <title>종이게임 — 내 손으로 만드는 종이 게임 스튜디오</title>
   <meta name="description" content="흰 종이 위에 연필로 그린 듯한 나만의 게임을 만들고 링크로 친구에게 바로 공유해 보세요! 점프 오비·미로·탄막 생존·AI 자동 배치 지원." />
   <meta name="theme-color" content="#3b2414" />
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect x='5' y='3' width='26' height='30' rx='4' fill='%23ffffff' stroke='%23241e1a' stroke-width='3'/%3E%3Cpath d='M10 12h16M10 19h16M10 26h10' stroke='%23241e1a' stroke-width='2.5' stroke-linecap='round'/%3E%3Ccircle cx='25' cy='25' r='4' fill='%23ff7a45' stroke='%23241e1a' stroke-width='2'/%3E%3C/svg%3E" />
+  <link rel="icon" href="./icon-192.png?v=2.2" type="image/png" sizes="192x192" />
+  <link rel="apple-touch-icon" href="./icon-192.png?v=2.2" sizes="192x192" />
+  <link rel="manifest" href="./manifest.webmanifest?v=2.2" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <link rel="stylesheet" href="./style.css?v=2.0" />
+  <link rel="stylesheet" href="./style.css?v=2.2" />
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('./sw.js?v=2.2').catch(function () {});
+      });
+    }
+  </script>
   <script>
     (function () {
       var root = document.documentElement, last = 0, vv = window.visualViewport;
@@ -180,6 +189,12 @@
           <path d="M12 24H8a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v4" fill="none"/>
         </g>
       </symbol>
+      <symbol id="ic-bell" viewBox="0 0 36 36">
+        <g stroke="#241e1a" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M18 6a9 9 0 0 0-9 9v6l-3 4h24l-3-4v-6a9 9 0 0 0-9-9Z" fill="#ffca28"/>
+          <path d="M15 27a3 3 0 0 0 6 0" fill="none"/>
+        </g>
+      </symbol>
     </defs>
   </svg>
 
@@ -189,14 +204,18 @@
       <section id="view-list" class="view active" aria-label="종이게임 맵 목록">
         <header class="list-header wood-bar">
           <div class="brand-wrap">
-            <div class="brand-badge">종이</div>
+            <img src="./icon-192.png?v=2.2" alt="종이게임" class="brand-badge" style="padding:0;object-fit:cover;" />
             <div class="brand-text">
               <h1>종이게임</h1>
-              <p>누구나 만드는 손그림 게임 스튜디오</p>
+              <p>손그림 게임 스튜디오</p>
             </div>
           </div>
           <div class="header-actions">
-            <button id="btn-sound-list" class="icon-btn paper" type="button" aria-label="소리 켜기/끄기">
+            <button id="btn-notify" class="icon-btn paper bell-btn" type="button" aria-label="알림 및 앱 설치">
+              <svg><use href="#ic-bell"/></svg>
+              <i id="notify-dot" class="bell-dot hidden"></i>
+            </button>
+            <button id="btn-sound-list" class="icon-btn paper" type="button" aria-label="배경음·효과음 켜기/끄기">
               <svg><use href="#ic-sound"/></svg>
             </button>
             <button id="btn-join-room" class="btn paper sm" type="button">방 입장</button>
@@ -628,11 +647,45 @@
         </div>
       </div>
 
+      <!-- ================= 알림 · 알림바 · 앱 설치 모달 ================= -->
+      <div id="modal-notify" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="notify-heading">
+        <div class="modal-card paper-card">
+          <div class="clear-ribbon">알림 &amp; 앱 설치</div>
+          <h2 id="notify-heading">알림바 설정</h2>
+          <p class="modal-sub">친구 초대·방 입장·이모티콘 소식을 폰 알림바로 받아보세요.</p>
+
+          <div class="notif-status-box">
+            <span id="notify-status-txt">폰 알림바: 꺼짐</span>
+            <button id="btn-notify-toggle" class="btn yellow sm" type="button">알림 켜기</button>
+          </div>
+
+          <div class="modal-btns">
+            <button id="btn-notify-test" class="btn paper wide" type="button">폰 알림바 테스트 보내기</button>
+            <button id="btn-install-app" class="btn leaf wide" type="button">홈 화면에 앱 설치하기</button>
+          </div>
+
+          <div id="notify-list" class="notif-list"></div>
+
+          <div class="modal-btns">
+            <button id="btn-notify-close" class="btn paper wide" type="button">닫기</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 상단 인앱 알림바 -->
+      <button id="notif-bar" class="notif-bar hidden" type="button" aria-live="polite">
+        <img src="./icon-192.png?v=2.2" alt="" class="notif-bar-icon" />
+        <div class="notif-bar-body">
+          <strong id="notif-bar-title">종이게임</strong>
+          <span id="notif-bar-msg">새 알림이 도착했어요</span>
+        </div>
+      </button>
+
       <!-- 토스트 -->
       <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
     </div>
   </main>
 
-  <script type="module" src="./js/app.js?v=2.0"></script>
+  <script type="module" src="./js/app.js?v=2.2"></script>
 </body>
 </html>
