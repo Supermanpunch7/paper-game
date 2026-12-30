@@ -4,8 +4,8 @@ import {
   PAPER_W, PAPER_H, MARGIN_L, MARGIN_R, MARGIN_T, MARGIN_B,
   drawPaperBase, drawWall, drawObstacleTrack, drawObstacle, drawGimmick,
   drawStartFlag, drawBoss
-} from './sketch.js?v=2.0';
-import { createFourFloorWalls } from './maps-seed.js?v=2.0';
+} from './sketch.js?v=2.3';
+import { createFourFloorWalls } from './maps-seed.js?v=2.3';
 import { sfx } from './sfx.js?v=2.2';
 
 const MAX_WALLS = 120;
@@ -14,7 +14,10 @@ const MAX_GIMMICKS = 120;
 const MAX_UNDO = 30;
 
 const OBS_TOOLS = new Set(['spike', 'bomb', 'mover', 'turret']);
-const GIMMICK_TOOLS = new Set(['portal', 'spring', 'coin', 'key', 'door', 'checkpoint', 'boost', 'shield']);
+const GIMMICK_TOOLS = new Set([
+  'portal', 'spring', 'coin', 'key', 'door', 'checkpoint', 'boost', 'shield',
+  'spawner', 'base', 'ally', 'pulse'
+]);
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
@@ -102,8 +105,10 @@ export class MapEditor {
     if (!this.map.mode) this.map.mode = 'drag';
     if (!this.map.winRule) this.map.winRule = 'boss';
     if (!this.map.surviveSec) this.map.surviveSec = 15;
+    if (!this.map.killGoal) this.map.killGoal = 15;
     if (!this.map.start) this.map.start = { x: 54, y: 590 };
-    if (!this.map.boss) this.map.boss = { x: 326, y: 80, r: 28, pattern: 'none', range: 0, speed: 1.4 };
+    if (!this.map.boss) this.map.boss = { x: 326, y: 80, r: 28, hp: 1, pattern: 'none', range: 0, speed: 1.4 };
+    if (!this.map.boss.hp) this.map.boss.hp = 1;
     if (resetUndo) {
       this.undoStack = [];
       this.onUndoChange(false);
@@ -177,8 +182,12 @@ export class MapEditor {
       checkpoint: '죽어도 여기서 다시 시작하는 세이브 깃발',
       boost: '화살표 방향으로 휙 밀어주는 바람 패드',
       shield: '장애물을 1번 막아주는 보호 방패',
+      spawner: '무한 적 러쉬를 소환하는 유즈맵 소환 포탈 (선택 후 빠른/중갑 변경)',
+      base: '적 러쉬로부터 지켜야 할 아군 기지(넥서스)',
+      ally: '적을 자동 사격하는 아군 포탑 (선택 후 일반/연사/산탄/빙결 변경)',
+      pulse: '바운드 리듬 폭발칸 — 경고 후 펑! (선택 후 타이밍 조절)',
       start: '캐릭터 시작 위치를 종이 어디든 옮기세요',
-      boss: '보스 위치를 종이 어디든 옮기세요',
+      boss: '보스 위치를 종이 어디든 옮기세요 (선택 후 레이드 HP 설정 가능)',
       erase: '지울 요소를 탭하세요'
     };
     this.onTip(tips[tool] || '');
@@ -286,6 +295,20 @@ export class MapEditor {
     this.onSelectChange(sel);
   }
 
+  cycleBossHp() {
+    const sel = this.getSelectedItem();
+    if (!sel || sel.kind !== 'boss') return;
+    this._pushUndo();
+    const steps = [1, 20, 35, 50, 80];
+    const cur = sel.item.hp || 1;
+    const idx = steps.findIndex((v) => v > cur);
+    const next = idx === -1 ? steps[0] : steps[idx];
+    sel.item.hp = next;
+    if (next > 1) this.map.canShoot = true;
+    sfx.tap();
+    this.onSelectChange(sel);
+  }
+
   rotateSelectedDir() {
     const sel = this.getSelectedItem();
     if (!sel) return;
@@ -296,6 +319,12 @@ export class MapEditor {
       sel.item.dir = ((sel.item.dir || 0) + 1) % 4;
     } else if (sel.kind === 'gimmick' && sel.item.type === 'portal') {
       sel.item.pair = ((sel.item.pair || 0) + 1) % 3;
+    } else if (sel.kind === 'gimmick' && sel.item.type === 'ally') {
+      sel.item.pair = ((sel.item.pair || 0) + 1) % 4;
+    } else if (sel.kind === 'gimmick' && sel.item.type === 'spawner') {
+      sel.item.dir = ((sel.item.dir || 0) + 1) % 2;
+    } else if (sel.kind === 'gimmick' && sel.item.type === 'pulse') {
+      sel.item.phase = Number((((sel.item.phase || 0) + 0.6) % 2.4).toFixed(1));
     } else if (sel.kind === 'gimmick' && sel.item.type === 'door') {
       const oldW = sel.item.w || 26;
       sel.item.w = sel.item.h || 54;
@@ -380,9 +409,9 @@ export class MapEditor {
     }
     for (let i = this.map.gimmicks.length - 1; i >= 0; i--) {
       const g = this.map.gimmicks[i];
-      if (g.type === 'door') {
-        const hw = (g.w || 26) / 2 + 8;
-        const hh = (g.h || 54) / 2 + 8;
+      if (g.type === 'door' || g.type === 'pulse') {
+        const hw = (g.w || (g.type === 'pulse' ? 62 : 26)) / 2 + 8;
+        const hh = (g.h || (g.type === 'pulse' ? 62 : 54)) / 2 + 8;
         if (Math.abs(x - g.x) <= hw && Math.abs(y - g.y) <= hh) {
           return { kind: 'gimmick', id: g.id, cx: g.x, cy: g.y };
         }
@@ -545,12 +574,17 @@ export class MapEditor {
           type: this.tool,
           x: clamp(snap(p.x), MARGIN_L + 14, MARGIN_R - 14),
           y: clamp(snap(p.y), MARGIN_T + 14, MARGIN_B - 14),
-          size: 17,
+          size: this.tool === 'base' ? 24 : this.tool === 'spawner' ? 20 : this.tool === 'ally' ? 16 : 17,
           pair,
           dir: 0,
-          w: this.tool === 'door' ? 24 : undefined,
-          h: this.tool === 'door' ? 56 : undefined
+          w: this.tool === 'door' ? 24 : this.tool === 'pulse' ? 62 : undefined,
+          h: this.tool === 'door' ? 56 : this.tool === 'pulse' ? 62 : undefined,
+          speed: this.tool === 'spawner' ? 1.8 : this.tool === 'pulse' ? 2.0 : undefined,
+          phase: (this.tool === 'spawner' || this.tool === 'pulse') ? 0 : undefined
         };
+        if (this.tool === 'spawner' || this.tool === 'ally') {
+          this.map.canShoot = true;
+        }
         this.map.gimmicks.push(ng);
         this.selected = { kind: 'gimmick', id: ng.id };
         this.dragging = true;
@@ -668,6 +702,13 @@ export class MapEditor {
 
     const sel = this.selected;
 
+    // 바운드 폭발칸은 벽 아래 바닥층에 그림
+    this.map.gimmicks.forEach((g) => {
+      if (g.type !== 'pulse') return;
+      const isSel = sel && sel.kind === 'gimmick' && sel.id === g.id;
+      drawGimmick(ctx, g, this.time, { selected: isSel, themeId });
+    });
+
     this.map.walls.forEach((w, i) => {
       const isSel = sel && sel.kind === 'wall' && sel.id === w.id;
       drawWall(ctx, w, i, { selected: isSel, themeId, t: this.time, editorMode: true });
@@ -689,6 +730,7 @@ export class MapEditor {
     });
 
     this.map.gimmicks.forEach((g) => {
+      if (g.type === 'pulse') return;
       const isSel = sel && sel.kind === 'gimmick' && sel.id === g.id;
       drawGimmick(ctx, g, this.time, { selected: isSel, themeId });
     });

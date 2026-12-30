@@ -1,7 +1,7 @@
 // AI 자동 맵 생성기 & 빈 공간 스마트 자동 배치기
 // 한국어 프롬프트와 프리셋을 분석해 플레이 가능한 게임 구조·물리·기믹·장애물을 자동 설계
 
-import { PAPER_W, PAPER_H, MARGIN_L, MARGIN_R, MARGIN_T, MARGIN_B } from './sketch.js?v=2.0';
+import { PAPER_W, PAPER_H, MARGIN_L, MARGIN_R, MARGIN_T, MARGIN_B } from './sketch.js?v=2.3';
 
 let aiSeq = 1;
 const nid = (p) => `${p}a${Date.now().toString(36).slice(-4)}${aiSeq++}`;
@@ -14,7 +14,12 @@ function parseIntent(prompt = '', fallbackPaper = 'white') {
   const has = (...words) => words.some((w) => s.includes(w));
 
   let genre = 'adventure';
-  if (has('점프', '오비', '마리오', '발판', '플랫포머', '타워')) genre = 'obby';
+  if (has('디펜스', '입구', '막기', '타워', '러쉬', '질럿')) genre = 'defense';
+  else if (has('바운드', '폭탄피하기', '폭발칸', '타이밍')) genre = 'bound';
+  else if (has('레이드', '영웅', '보스전', '키우기')) genre = 'raid';
+  else if (has('컨트롤', '카이팅', '마린', '처치')) genre = 'kite';
+  else if (has('좀비', '술래')) genre = 'zombie';
+  else if (has('점프', '오비', '마리오', '발판', '플랫포머')) genre = 'obby';
   else if (has('생존', '버티기', '탄막', '피하기', '슈팅', '총알')) genre = 'survive';
   else if (has('우주', '무중력', '아이스', '얼음', '미끄럼')) genre = 'space';
   else if (has('미로', '탈출', '열쇠', '방탈출', '잠긴')) genre = 'escape';
@@ -22,17 +27,17 @@ function parseIntent(prompt = '', fallbackPaper = 'white') {
 
   let difficulty = 'normal';
   if (has('쉬운', '쉬움', '입문', '초보', '간단')) difficulty = 'easy';
-  else if (has('어려', '지옥', '매운', '극악', '하드', '미친', '보스전')) difficulty = 'hard';
+  else if (has('어려', '지옥', '매운', '극악', '하드', '미친')) difficulty = 'hard';
 
   let paper = fallbackPaper || 'white';
-  if (has('칠판', '분필', '검은', '우주')) paper = 'chalk';
-  else if (has('모눈', '수학', '공학')) paper = 'grid';
+  if (has('칠판', '분필', '검은', '우주', '좀비')) paper = 'chalk';
+  else if (has('모눈', '수학', '공학', '타워')) paper = 'grid';
   else if (has('줄노트', '공책', '노트')) paper = 'lined';
   else if (has('분홍', '핑크', '딸기')) paper = 'pink';
   else if (has('하늘', '파랑', '바다', '얼음')) paper = 'sky';
   else if (has('연두', '초록', '숲')) paper = 'mint';
   else if (has('노랑', '노란', '도화지')) paper = 'yellow';
-  else if (has('크림', '옛날', '아날로그')) paper = 'cream';
+  else if (has('크림', '옛날', '아날로그', '바운드')) paper = 'cream';
   else if (has('흰', '백지', '화이트')) paper = 'white';
 
   return {
@@ -41,7 +46,7 @@ function parseIntent(prompt = '', fallbackPaper = 'white') {
     difficulty,
     paper,
     wantPortal: has('포탈', '워프', '순간이동'),
-    wantTurret: has('대포', '총알', '레이저', '탄막', '슈팅', '보스전'),
+    wantTurret: has('대포', '총알', '레이저', '탄막', '슈팅'),
     wantSpring: has('스프링', '점프대', '통통'),
     wantFollow: has('추격', '따라오', '유도', '귀신'),
     wantRot: has('회전', '빙글', '시계'),
@@ -83,14 +88,82 @@ export function generateAiMap(prompt = '', currentPaper = 'white') {
     mode: 'drag',
     winRule: 'boss',
     surviveSec: 15,
+    killGoal: 15,
+    canShoot: false,
+    buildTower: false,
     createdAt: Date.now(),
     plays: 0,
     start: { x: 54, y: 590 },
-    boss: { x: 332, y: 78, r: 28, pattern: 'none', range: 0, speed: 1.4 },
+    boss: { x: 332, y: 78, r: 28, hp: 1, pattern: 'none', range: 0, speed: 1.4 },
     walls,
     obstacles,
     gimmicks
   };
+
+  if (intent.genre === 'defense') {
+    map.title = map.title || pick(['AI 무한 러쉬 디펜스', 'AI 랜덤 타워 입구막기']);
+    map.winRule = Math.random() > 0.5 ? 'survive' : 'kill';
+    map.surviveSec = 25;
+    map.killGoal = 18;
+    map.canShoot = true;
+    map.buildTower = true;
+    map.start = { x: 195, y: 450 };
+    map.boss = { x: 195, y: 74, r: 24, hp: 1, pattern: 'none', range: 0, speed: 1.4 };
+    walls.push({ id: nid('w'), x: 10, y: 310, w: 132, h: 14, kind: 'solid' });
+    walls.push({ id: nid('w'), x: 248, y: 310, w: 132, h: 14, kind: 'solid' });
+    gimmicks.push({ id: nid('g'), type: 'spawner', x: 78, y: 74, size: 20, speed: spd, dir: 0, phase: 0 });
+    gimmicks.push({ id: nid('g'), type: 'spawner', x: 312, y: 74, size: 20, speed: spd, dir: 1, phase: 1.1 });
+    gimmicks.push({ id: nid('g'), type: 'base', x: 195, y: 585, size: 24 });
+    gimmicks.push({ id: nid('g'), type: 'ally', x: 138, y: 348, size: 16, pair: 0 });
+    gimmicks.push({ id: nid('g'), type: 'ally', x: 252, y: 348, size: 16, pair: 3 });
+    return map;
+  }
+
+  if (intent.genre === 'bound') {
+    map.title = map.title || pick(['AI 바운드 폭탄피하기', 'AI 리듬 폭발길']);
+    walls.push({ id: nid('w'), x: 10, y: 486, w: 284, h: 12, kind: 'solid' });
+    walls.push({ id: nid('w'), x: 96, y: 326, w: 284, h: 12, kind: 'solid' });
+    walls.push({ id: nid('w'), x: 10, y: 168, w: 284, h: 12, kind: 'solid' });
+    [150, 224, 298].forEach((x, i) => gimmicks.push({ id: nid('g'), type: 'pulse', x, y: 574, w: 66, h: 96, speed: spd + 0.2, phase: i * 0.7 }));
+    [292, 214, 136].forEach((x, i) => gimmicks.push({ id: nid('g'), type: 'pulse', x, y: 406, w: 66, h: 96, speed: spd + 0.3, phase: i * 0.7 + 0.4 }));
+    [150, 226, 302].forEach((x, i) => gimmicks.push({ id: nid('g'), type: 'pulse', x, y: 248, w: 66, h: 96, speed: spd + 0.4, phase: i * 0.75 }));
+    gimmicks.push({ id: nid('g'), type: 'checkpoint', x: 52, y: 406, size: 16 });
+    return map;
+  }
+
+  if (intent.genre === 'raid') {
+    map.title = map.title || pick(['AI 보스 레이드 결전', 'AI 영웅 키우기 보스전']);
+    map.canShoot = true;
+    map.buildTower = true;
+    map.start = { x: 195, y: 550 };
+    map.boss = { x: 195, y: 98, r: 34, hp: intent.difficulty === 'hard' ? 55 : 35, pattern: 'h', range: 95, speed: 1.6 };
+    walls.push({ id: nid('w'), x: 86, y: 360, w: 68, h: 14, kind: 'solid' });
+    walls.push({ id: nid('w'), x: 236, y: 360, w: 68, h: 14, kind: 'solid' });
+    gimmicks.push({ id: nid('g'), type: 'spawner', x: 48, y: 220, size: 18, speed: spd * 0.9, dir: 0, phase: 0 });
+    gimmicks.push({ id: nid('g'), type: 'spawner', x: 342, y: 220, size: 18, speed: spd * 0.9, dir: 1, phase: 1.2 });
+    gimmicks.push({ id: nid('g'), type: 'ally', x: 195, y: 410, size: 16, pair: 2 });
+    gimmicks.push({ id: nid('g'), type: 'shield', x: 64, y: 520, size: 16 });
+    return map;
+  }
+
+  if (intent.genre === 'kite' || intent.genre === 'zombie') {
+    const isKite = intent.genre === 'kite';
+    map.title = map.title || (isKite ? 'AI 마린 컨트롤 카이팅' : 'AI 좀비 서바이벌');
+    map.winRule = isKite ? 'kill' : 'survive';
+    map.killGoal = 15;
+    map.surviveSec = 20;
+    map.canShoot = isKite;
+    map.start = { x: 195, y: 340 };
+    walls.push({ id: nid('w'), x: 100, y: 230, w: 62, h: 14, kind: 'solid' });
+    walls.push({ id: nid('w'), x: 228, y: 440, w: 62, h: 14, kind: 'solid' });
+    gimmicks.push({ id: nid('g'), type: 'spawner', x: 48, y: 74, size: 18, speed: spd, dir: 0, phase: 0 });
+    gimmicks.push({ id: nid('g'), type: 'spawner', x: 342, y: 74, size: 18, speed: spd, dir: 1, phase: 1.0 });
+    gimmicks.push({ id: nid('g'), type: 'spawner', x: 195, y: 590, size: 18, speed: spd * 0.9, dir: 0, phase: 1.8 });
+    gimmicks.push({ id: nid('g'), type: 'shield', x: 70, y: 340, size: 16 });
+    gimmicks.push({ id: nid('g'), type: 'portal', x: 56, y: 520, pair: 0, size: 17 });
+    gimmicks.push({ id: nid('g'), type: 'portal', x: 334, y: 155, pair: 0, size: 17 });
+    return map;
+  }
 
   if (intent.genre === 'obby') {
     // 로블록스 점프 오비 타워!

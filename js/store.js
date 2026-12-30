@@ -1,6 +1,6 @@
 // 맵 저장소 + v2 공유 링크 인코딩/디코딩(v1 하위호환) + Vercel API & Graceful Fallback
 
-import { SEED_MAPS } from './maps-seed.js?v=2.0';
+import { SEED_MAPS } from './maps-seed.js?v=2.3';
 
 const KEY_USER_MAPS = 'paper_game_user_maps_v2';
 const KEY_LOCAL_PLAYS = 'paper_game_local_plays_v1';
@@ -10,10 +10,13 @@ const KEY_AUTHOR = 'paper_game_author_v1';
 const OBS_TYPES = ['spike', 'bomb', 'mover', 'turret'];
 const PATS = ['none', 'h', 'v', 'rot', 'patrol', 'follow'];
 const WALL_KINDS = ['solid', 'bounce', 'ice', 'vanish'];
-const GIMMICK_TYPES = ['portal', 'spring', 'coin', 'key', 'door', 'checkpoint', 'boost', 'shield'];
+const GIMMICK_TYPES = [
+  'portal', 'spring', 'coin', 'key', 'door', 'checkpoint', 'boost', 'shield',
+  'spawner', 'base', 'ally', 'pulse'
+];
 const PAPERS = ['white', 'cream', 'grid', 'lined', 'pink', 'sky', 'mint', 'yellow', 'chalk'];
 const MODES = ['drag', 'jump', 'space'];
-const RULES = ['boss', 'coins', 'survive'];
+const RULES = ['boss', 'coins', 'survive', 'kill'];
 
 function readJson(key, fallback) {
   try {
@@ -77,7 +80,7 @@ function shortHash(str) {
   return (h >>> 0).toString(36);
 }
 
-// v2 컴팩트 공유 포맷 (?d=...) — 종이색·물리·규칙·특수벽·기믹 모두 포함
+// v2 컴팩트 공유 포맷 (?d=...) — 종이색·물리·규칙·특수벽·기믹·유즈맵 모두 포함
 export function encodeMapToParam(map) {
   const packed = [
     2,
@@ -94,7 +97,8 @@ export function encodeMapToParam(map) {
       Math.round(map.boss.r || 28),
       Math.max(0, PATS.indexOf(map.boss.pattern || 'none')),
       Math.round(map.boss.range || 0),
-      Math.round((Number(map.boss.speed) || 1.4) * 10)
+      Math.round((Number(map.boss.speed) || 1.4) * 10),
+      Math.round(map.boss.hp || 1)
     ],
     (map.walls || []).slice(0, 120).map((w) => [
       Math.round(w.x), Math.round(w.y), Math.round(w.w), Math.round(w.h),
@@ -121,8 +125,15 @@ export function encodeMapToParam(map) {
       Math.round(g.pair || 0),
       Math.round(g.dir || 0),
       Math.round(g.w || 0),
-      Math.round(g.h || 0)
-    ])
+      Math.round(g.h || 0),
+      Math.round((Number(g.speed) || 0) * 10),
+      Math.round((Number(g.phase) || 0) * 10)
+    ]),
+    [
+      Math.round(map.killGoal || 15),
+      map.canShoot ? 1 : 0,
+      map.buildTower ? 1 : 0
+    ]
   ];
   return toBase64Url(JSON.stringify(packed));
 }
@@ -139,7 +150,7 @@ export function decodeMapFromParam(param) {
       return sanitizeMap({
         id, title, author, diff: '공유맵', paper: 'white', mode: 'drag', winRule: 'boss',
         start: { x: st[0], y: st[1] },
-        boss: { x: bs[0], y: bs[1], r: bs[2] || 28 },
+        boss: { x: bs[0], y: bs[1], r: bs[2] || 28, hp: 1 },
         walls: (wallsRaw || []).map((w, i) => ({ id: 'w' + i, x: w[0], y: w[1], w: w[2], h: w[3] })),
         obstacles: (obsRaw || []).map((o, i) => ({
           id: 'o' + i, type: OBS_TYPES[o[0]] || 'spike', x: o[1], y: o[2],
@@ -151,7 +162,8 @@ export function decodeMapFromParam(param) {
     }
 
     if (arr[0] !== 2) return null;
-    const [, title, author, paperIdx, modeIdx, ruleIdx, surviveSec, st, bs, wallsRaw, obsRaw, gimRaw] = arr;
+    const [, title, author, paperIdx, modeIdx, ruleIdx, surviveSec, st, bs, wallsRaw, obsRaw, gimRaw, extraRaw] = arr;
+    const extra = Array.isArray(extraRaw) ? extraRaw : [];
     return sanitizeMap({
       id,
       title,
@@ -161,12 +173,16 @@ export function decodeMapFromParam(param) {
       mode: MODES[modeIdx] || 'drag',
       winRule: RULES[ruleIdx] || 'boss',
       surviveSec: surviveSec || 15,
+      killGoal: extra[0] || 15,
+      canShoot: Boolean(extra[1]),
+      buildTower: Boolean(extra[2]),
       plays: 0,
       createdAt: Date.now(),
       start: { x: st[0], y: st[1] },
       boss: {
         x: bs[0], y: bs[1], r: bs[2] || 28,
-        pattern: PATS[bs[3]] || 'none', range: bs[4] || 0, speed: (bs[5] || 14) / 10
+        pattern: PATS[bs[3]] || 'none', range: bs[4] || 0, speed: (bs[5] || 14) / 10,
+        hp: bs[6] || 1
       },
       walls: (wallsRaw || []).map((w, i) => ({
         id: 'w' + i, x: w[0], y: w[1], w: w[2], h: w[3],
@@ -194,7 +210,9 @@ export function decodeMapFromParam(param) {
         dir: g[4] || 0,
         w: g[5] || undefined,
         h: g[6] || undefined,
-        size: 17
+        speed: g[7] ? g[7] / 10 : undefined,
+        phase: g[8] ? g[8] / 10 : undefined,
+        size: g[0] === 9 ? 24 : g[0] === 8 ? 20 : 17
       }))
     });
   } catch {
@@ -241,15 +259,17 @@ export function sanitizeMap(raw) {
       x: clamp(g.x, 18, 372),
       y: clamp(g.y, 18, 642),
       size: clamp(g.size || 17, 12, 34),
-      pair: Math.abs(Math.round(Number(g.pair) || 0)) % 3,
+      pair: Math.abs(Math.round(Number(g.pair) || 0)) % 4,
       dir: Math.abs(Math.round(Number(g.dir) || 0)) % 4,
       w: g.w ? clamp(g.w, 12, 160) : undefined,
-      h: g.h ? clamp(g.h, 12, 160) : undefined
+      h: g.h ? clamp(g.h, 12, 160) : undefined,
+      speed: g.speed ? clamp(g.speed, 0.4, 6) : undefined,
+      phase: g.phase !== undefined ? clamp(g.phase, -20, 20) : undefined
     }))
     : [];
 
   const st = raw.start || { x: 54, y: 590 };
-  const bs = raw.boss || { x: 326, y: 80, r: 28 };
+  const bs = raw.boss || { x: 326, y: 80, r: 28, hp: 1 };
 
   return {
     id: String(raw.id || ''),
@@ -260,6 +280,12 @@ export function sanitizeMap(raw) {
     mode: MODES.includes(raw.mode) ? raw.mode : 'drag',
     winRule: RULES.includes(raw.winRule) ? raw.winRule : 'boss',
     surviveSec: clamp(raw.surviveSec || 15, 5, 120),
+    killGoal: clamp(raw.killGoal || 15, 3, 100),
+    canShoot: Boolean(raw.canShoot),
+    buildTower: Boolean(raw.buildTower),
+    ums: Boolean(raw.ums),
+    featured: Boolean(raw.featured),
+    externalUrl: typeof raw.externalUrl === 'string' && raw.externalUrl.startsWith('https://') ? raw.externalUrl : undefined,
     seed: Boolean(raw.seed),
     plays: Math.max(0, Math.round(Number(raw.plays) || 0)),
     createdAt: Number(raw.createdAt) || Date.now(),
@@ -268,6 +294,7 @@ export function sanitizeMap(raw) {
       x: clamp(bs.x, 24, 366),
       y: clamp(bs.y, 24, 636),
       r: clamp(bs.r || 28, 16, 48),
+      hp: clamp(bs.hp || 1, 1, 200),
       pattern: PATS.includes(bs.pattern) ? bs.pattern : 'none',
       range: clamp(bs.range || 0, 0, 180),
       speed: clamp(bs.speed || 1.4, -6, 6) || 1.4
@@ -414,9 +441,19 @@ export function buildShareUrl(map, { forceCompact = false } = {}) {
 export async function publishMap(rawMap) {
   const clean = sanitizeMap(rawMap);
   clean.seed = false;
-  clean.diff = clean.mode === 'jump' ? '점프맵' : clean.winRule === 'survive' ? '생존맵' : clean.winRule === 'coins' ? '코인맵' : '유저맵';
+  clean.diff = clean.buildTower
+    ? '디펜스'
+    : clean.winRule === 'kill'
+      ? '처치맵'
+      : clean.mode === 'jump'
+        ? '점프맵'
+        : clean.winRule === 'survive'
+          ? '생존맵'
+          : clean.winRule === 'coins'
+            ? '코인맵'
+            : '유저맵';
   clean.createdAt = Date.now();
-  if (!clean.id || clean.id.startsWith('seed-')) {
+  if (!clean.id || /^(seed|ums|ojingeo)-/.test(clean.id)) {
     clean.id = 'm-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   }
 

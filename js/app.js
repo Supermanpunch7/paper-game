@@ -1,22 +1,22 @@
 // 종이게임 스튜디오 메인 컨트롤러 (맵 목록 / 플레이 / 스튜디오 에디터 / 종이색 / 규칙 / AI 자동 배치 / 공유)
 
-import { createBlankEditorMap } from './maps-seed.js?v=2.0';
-import { renderThumbnail, PAPER_THEMES, getTheme, EMOTE_LIST } from './sketch.js?v=2.0';
-import { GameEngine } from './engine.js?v=2.2';
-import { MapEditor } from './editor.js?v=2.2';
-import { generateAiMap, aiAutoPopulate } from './ai-builder.js?v=2.0';
+import { createBlankEditorMap } from './maps-seed.js?v=2.3';
+import { renderThumbnail, PAPER_THEMES, getTheme, EMOTE_LIST } from './sketch.js?v=2.3';
+import { GameEngine } from './engine.js?v=2.3';
+import { MapEditor } from './editor.js?v=2.3';
+import { generateAiMap, aiAutoPopulate } from './ai-builder.js?v=2.3';
 import { RoomClient } from './multi.js?v=2.0';
 import { NotifyCenter } from './notify.js?v=2.2';
 import { sfx } from './sfx.js?v=2.2';
 import {
   fetchAllMaps, loadMapFromUrl, publishMap, recordPlay, sanitizeMap,
   buildShareUrl, getMyMapIds, getSavedAuthor, setSavedAuthor
-} from './store.js?v=2.0';
+} from './store.js?v=2.3';
 
 const $ = (id) => document.getElementById(id);
 
 const MODE_LABEL = { drag: '끌기', jump: '점프', space: '우주' };
-const RULE_LABEL = { boss: '보스', coins: '코인', survive: '생존' };
+const RULE_LABEL = { boss: '보스', coins: '코인', survive: '생존', kill: '처치' };
 
 const state = {
   view: 'list',
@@ -101,7 +101,6 @@ function switchView(next) {
 const room = new RoomClient({
   onPeers: (peers) => {
     engine.setPeers(peers);
-    // 새 친구 입장 감지 시 알림바 발송
     for (const p of peers) {
       if (!state.knownPeerIds.has(p.pid)) {
         state.knownPeerIds.add(p.pid);
@@ -220,7 +219,10 @@ function syncRoomUi() {
 
 // ================= 플레이 엔진 =================
 const engine = new GameEngine($('play-canvas'), {
-  onHud: ({ tries, elapsedMs, started, coinsGot, coinsTotal, hasShield, winRule, surviveLeft }) => {
+  onHud: ({
+    tries, elapsedMs, started, coinsGot, coinsTotal, hasShield, winRule, surviveLeft,
+    kills = 0, killGoal = 15, gold = 0, heroLv = 1, buildTower = false, baseHp = null
+  }) => {
     const ps = engine.getPlayerState();
     room.updateMyState(ps.x, ps.y, ps.cleared);
 
@@ -232,6 +234,9 @@ const engine = new GameEngine($('play-canvas'), {
 
     const extra = $('play-extra');
     const bits = [];
+    if (winRule === 'kill') bits.push(`처치 ${kills}/${killGoal}`);
+    else if (kills > 0) bits.push(`${kills}킬`);
+    if (baseHp !== null) bits.push(`기지 ${baseHp}`);
     if (coinsTotal > 0) bits.push(`★ ${coinsGot}/${coinsTotal}`);
     if (hasShield) bits.push('방패');
     if (bits.length) {
@@ -240,9 +245,30 @@ const engine = new GameEngine($('play-canvas'), {
     } else {
       extra.classList.add('hidden');
     }
+
+    if (buildTower) {
+      $('ums-gold-pill').textContent = `★ ${gold}G`;
+      const towerBtn = $('btn-ums-tower');
+      towerBtn.disabled = gold < 10;
+      const upgBtn = $('btn-ums-upgrade');
+      if (heroLv >= 4) {
+        upgBtn.textContent = '영웅 MAX Lv.4';
+        upgBtn.disabled = true;
+      } else {
+        const cost = 12 + (heroLv - 1) * 6;
+        upgBtn.textContent = `영웅 Lv.${heroLv}→${heroLv + 1} (${cost}G)`;
+        upgBtn.disabled = gold < cost;
+      }
+    }
   },
   onHit: (type) => {
-    showPlayBanner(type === 'bomb' ? '펑! 폭탄이다!' : type === 'mover' ? '앗! 톱니에 걸렸다!' : '아야! 가시다!');
+    showPlayBanner(
+      type === 'bomb' ? '펑! 폭탄이다!'
+        : type === 'mover' ? '앗! 톱니에 걸렸다!'
+          : type === 'pulse' ? '펑! 바운드 폭발!'
+            : type === 'enemy' ? '적 러쉬에 당했다!'
+              : '아야! 가시다!'
+    );
   },
   onBanner: (msg) => showPlayBanner(msg),
   onClear: ({ elapsedMs, tries }) => {
@@ -254,11 +280,16 @@ const engine = new GameEngine($('play-canvas'), {
       return;
     }
     const winRule = (state.currentMap && state.currentMap.winRule) || 'boss';
+    const isRaid = state.currentMap && state.currentMap.boss && (state.currentMap.boss.hp || 1) > 1;
     $('clear-ribbon-txt').textContent = winRule === 'survive'
-      ? '생존 성공!'
-      : winRule === 'coins'
-        ? '모든 코인 수집!'
-        : '보스 격파!';
+      ? '방어·생존 성공!'
+      : winRule === 'kill'
+        ? '목표 처치 달성!'
+        : winRule === 'coins'
+          ? '모든 코인 수집!'
+          : isRaid
+            ? '레이드 보스 토벌!'
+            : '만세! 클리어!';
     $('clear-map-name').textContent = state.currentMap ? state.currentMap.title : '';
     $('clear-time').textContent = `${(elapsedMs / 1000).toFixed(1)}초`;
     $('clear-tries').textContent = `${tries}회`;
@@ -297,6 +328,7 @@ function renderPropsBar(sel) {
     $('prop-wall-dim-row').classList.add('hidden');
     $('prop-size-wrap').classList.add('hidden');
     $('prop-rotate').classList.add('hidden');
+    $('prop-boss-hp').classList.add('hidden');
     $('prop-dup').classList.remove('hidden');
     $('prop-del').classList.remove('hidden');
   };
@@ -315,6 +347,9 @@ function renderPropsBar(sel) {
       $('prop-rotate').classList.remove('hidden');
     }
     if (sel.kind === 'boss') {
+      const hp = o.hp || 1;
+      $('prop-boss-hp').textContent = hp > 1 ? `레이드 HP ${hp}` : '보스 HP: 1(터치)';
+      $('prop-boss-hp').classList.remove('hidden');
       $('prop-dup').classList.add('hidden');
       $('prop-del').classList.add('hidden');
     }
@@ -345,6 +380,15 @@ function renderPropsBar(sel) {
     if (g.type === 'portal') {
       $('prop-rotate').textContent = `포탈 짝 (${['A', 'B', 'C'][(g.pair || 0) % 3]})`;
       $('prop-rotate').classList.remove('hidden');
+    } else if (g.type === 'ally') {
+      $('prop-rotate').textContent = `포탑 (${['일반', '연사', '산탄', '빙결'][(g.pair || 0) % 4]})`;
+      $('prop-rotate').classList.remove('hidden');
+    } else if (g.type === 'spawner') {
+      $('prop-rotate').textContent = `적 유형 (${(g.dir || 0) % 2 === 1 ? '중갑병' : '빠른병'})`;
+      $('prop-rotate').classList.remove('hidden');
+    } else if (g.type === 'pulse') {
+      $('prop-rotate').textContent = `타이밍 +${(g.phase || 0).toFixed(1)}초`;
+      $('prop-rotate').classList.remove('hidden');
     } else if (g.type === 'boost' || g.type === 'door') {
       $('prop-rotate').textContent = '방향 돌리기';
       $('prop-rotate').classList.remove('hidden');
@@ -357,6 +401,7 @@ function getFilteredMaps() {
   const myIds = getMyMapIds();
   let list = [...state.maps];
   if (state.sort === 'mine') list = list.filter((m) => myIds.has(m.id));
+  else if (state.sort === 'ums') list = list.filter((m) => m.ums || m.buildTower || m.winRule === 'kill');
   if (state.sort === 'recent') list.sort((a, b) => (b.createdAt - a.createdAt) || (b.plays - a.plays));
   else list.sort((a, b) => (b.plays - a.plays) || (b.createdAt - a.createdAt));
   return list;
@@ -388,7 +433,7 @@ function renderMapList() {
   list.forEach((map, idx) => {
     const card = document.createElement('button');
     card.type = 'button';
-    card.className = 'map-card';
+    card.className = 'map-card' + (map.featured ? ' is-featured' : '');
     card.dataset.mapId = map.id;
 
     const thumbWrap = document.createElement('div');
@@ -399,8 +444,8 @@ function renderMapList() {
 
     if (state.sort === 'popular' && idx < 3) {
       const rank = document.createElement('span');
-      rank.className = 'card-rank';
-      rank.textContent = `${idx + 1}위`;
+      rank.className = 'card-rank' + (idx === 0 ? ' rank-1' : '');
+      rank.textContent = idx === 0 ? '★ 1위' : `${idx + 1}위`;
       thumbWrap.appendChild(rank);
     }
 
@@ -444,9 +489,28 @@ async function openPlay(map, { fromEditor = false } = {}) {
 
   const mode = map.mode || 'drag';
   const winRule = map.winRule || 'boss';
+  const isRaid = map.boss && (map.boss.hp || 1) > 1;
   $('jump-pad').classList.toggle('hidden', mode !== 'jump');
+  $('ums-bar').classList.toggle('hidden', !map.buildTower);
+  $('btn-play-external').classList.toggle('hidden', !map.externalUrl);
 
-  if (mode === 'jump') {
+  if (map.id === 'ojingeo-01') {
+    $('play-hint').textContent = '아래쪽 문으로 들어가 오징어 골목을 건너 만세통을 밟으세요!';
+    $('play-footer-note').textContent = '오징어 땅콩 스페셜 · 골목 위 방패(빨간 망토) 획득!';
+  } else if (map.buildTower) {
+    $('play-hint').textContent = '자동 사격으로 골드를 모아 아래 [랜덤 포탑]·[영웅 강화]를 눌러보세요!';
+    $('play-footer-note').textContent = winRule === 'kill'
+      ? `유즈맵 디펜스 · 적 ${map.killGoal || 15}마리 처치!`
+      : isRaid
+        ? '영웅 키우기 · 강화 후 보스 토벌!'
+        : `유즈맵 디펜스 · 기지를 지키며 ${map.surviveSec || 25}초 버티기!`;
+  } else if (winRule === 'kill') {
+    $('play-hint').textContent = `자동 사격으로 피하며 적 ${map.killGoal || 15}마리를 처치하세요!`;
+    $('play-footer-note').textContent = '카이팅 컨트롤 모드 · 사거리 안에서 자동 사격!';
+  } else if (isRaid) {
+    $('play-hint').textContent = '보스 탄막을 피하며 자동 사격으로 보스 HP를 깎으세요!';
+    $('play-footer-note').textContent = '보스 레이드 · 보스 HP를 0으로 만들면 클리어!';
+  } else if (mode === 'jump') {
     $('play-hint').textContent = '아래 ◀ ▶ 점프 버튼으로 발판을 밟아 올라가세요!';
     $('play-footer-note').textContent = '점프 오비 모드 · 세이브 깃발에서 부활!';
   } else if (mode === 'space') {
@@ -534,10 +598,19 @@ function openRulesModal() {
   const mode = m.mode || 'drag';
   const winRule = m.winRule || 'boss';
   const sec = String(m.surviveSec || 15);
+  const kill = String(m.killGoal || 15);
   $('rule-mode').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.val === mode));
   $('rule-win').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.val === winRule));
   $('rule-survive-wrap').classList.toggle('hidden', winRule !== 'survive');
   $('rule-survive-sec').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.val === sec));
+  $('rule-kill-wrap').classList.toggle('hidden', winRule !== 'kill');
+  $('rule-kill-goal').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.val === kill));
+  const shootBtn = $('btn-rule-shoot');
+  shootBtn.classList.toggle('active', Boolean(m.canShoot));
+  shootBtn.textContent = `영웅 자동사격: ${m.canShoot ? 'ON' : 'OFF'}`;
+  const towerBtn = $('btn-rule-tower');
+  towerBtn.classList.toggle('active', Boolean(m.buildTower));
+  towerBtn.textContent = `랜덤타워·강화: ${m.buildTower ? 'ON' : 'OFF'}`;
   $('modal-rules').classList.remove('hidden');
 }
 
@@ -615,6 +688,19 @@ function bindEvents() {
   const toggleSfx = () => { sfx.toggleMute(); syncSoundUi(); };
   $('btn-sound-list').addEventListener('click', toggleSfx);
   $('btn-sound-play').addEventListener('click', toggleSfx);
+
+  $('btn-ums-tower').addEventListener('click', () => {
+    engine.summonRandomTower();
+  });
+  $('btn-ums-upgrade').addEventListener('click', () => {
+    engine.upgradeHero();
+  });
+  $('btn-play-external').addEventListener('click', () => {
+    sfx.tap();
+    if (state.currentMap && state.currentMap.externalUrl) {
+      window.open(state.currentMap.externalUrl, '_blank', 'noopener');
+    }
+  });
 
   bindPadBtn('pad-left', 'left');
   bindPadBtn('pad-right', 'right');
@@ -700,9 +786,17 @@ function bindEvents() {
   });
   $('rule-win').querySelectorAll('button').forEach((b) => {
     b.addEventListener('click', () => {
-      editor.setRules({ winRule: b.dataset.val });
+      const val = b.dataset.val;
+      const patch = { winRule: val };
+      if (val === 'kill') patch.canShoot = true;
+      editor.setRules(patch);
       $('rule-win').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
-      $('rule-survive-wrap').classList.toggle('hidden', b.dataset.val !== 'survive');
+      $('rule-survive-wrap').classList.toggle('hidden', val !== 'survive');
+      $('rule-kill-wrap').classList.toggle('hidden', val !== 'kill');
+      if (val === 'kill') {
+        $('btn-rule-shoot').classList.add('active');
+        $('btn-rule-shoot').textContent = '영웅 자동사격: ON';
+      }
       syncStudioMetaUi();
     });
   });
@@ -711,6 +805,30 @@ function bindEvents() {
       editor.setRules({ surviveSec: Number(b.dataset.val) });
       $('rule-survive-sec').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
     });
+  });
+  $('rule-kill-goal').querySelectorAll('button').forEach((b) => {
+    b.addEventListener('click', () => {
+      editor.setRules({ killGoal: Number(b.dataset.val) });
+      $('rule-kill-goal').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
+    });
+  });
+  $('btn-rule-shoot').addEventListener('click', () => {
+    const next = !(editor.map && editor.map.canShoot);
+    editor.setRules({ canShoot: next });
+    $('btn-rule-shoot').classList.toggle('active', next);
+    $('btn-rule-shoot').textContent = `영웅 자동사격: ${next ? 'ON' : 'OFF'}`;
+  });
+  $('btn-rule-tower').addEventListener('click', () => {
+    const next = !(editor.map && editor.map.buildTower);
+    const patch = { buildTower: next };
+    if (next) patch.canShoot = true;
+    editor.setRules(patch);
+    $('btn-rule-tower').classList.toggle('active', next);
+    $('btn-rule-tower').textContent = `랜덤타워·강화: ${next ? 'ON' : 'OFF'}`;
+    if (next) {
+      $('btn-rule-shoot').classList.add('active');
+      $('btn-rule-shoot').textContent = '영웅 자동사격: ON';
+    }
   });
 
   // AI 자동 배치 모달
@@ -789,6 +907,7 @@ function bindEvents() {
   $('prop-h-dec').addEventListener('click', () => editor.adjustSelectedWallDim('h', -20));
   $('prop-h-inc').addEventListener('click', () => editor.adjustSelectedWallDim('h', 20));
   $('prop-wall-flip').addEventListener('click', () => editor.flipSelectedWall());
+  $('prop-boss-hp').addEventListener('click', () => editor.cycleBossHp());
   $('prop-rotate').addEventListener('click', () => editor.rotateSelectedDir());
   $('prop-dup').addEventListener('click', () => editor.duplicateSelected());
   $('prop-del').addEventListener('click', () => editor.deleteSelected());

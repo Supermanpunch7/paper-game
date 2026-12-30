@@ -16,10 +16,13 @@ const REDIS_URL = env.REDIS_URL || env.KV_URL || '';
 const TYPES = ['spike', 'bomb', 'mover', 'turret'];
 const PATS = ['none', 'h', 'v', 'rot', 'patrol', 'follow'];
 const WALL_KINDS = ['solid', 'bounce', 'ice', 'vanish'];
-const GIMMICK_TYPES = ['portal', 'spring', 'coin', 'key', 'door', 'checkpoint', 'boost', 'shield'];
+const GIMMICK_TYPES = [
+  'portal', 'spring', 'coin', 'key', 'door', 'checkpoint', 'boost', 'shield',
+  'spawner', 'base', 'ally', 'pulse'
+];
 const PAPERS = ['white', 'cream', 'grid', 'lined', 'pink', 'sky', 'mint', 'yellow', 'chalk'];
 const MODES = ['drag', 'jump', 'space'];
-const RULES = ['boss', 'coins', 'survive'];
+const RULES = ['boss', 'coins', 'survive', 'kill'];
 
 let redisClient = null;
 if (!REST_URL && REDIS_URL) {
@@ -172,16 +175,18 @@ function sanitizeMap(raw) {
       x: clamp(g.x, 18, 372),
       y: clamp(g.y, 18, 642),
       size: clamp(g.size || 17, 12, 34),
-      pair: Math.abs(Math.round(Number(g.pair) || 0)) % 3,
+      pair: Math.abs(Math.round(Number(g.pair) || 0)) % 4,
       dir: Math.abs(Math.round(Number(g.dir) || 0)) % 4,
       w: g.w ? clamp(g.w, 12, 160) : undefined,
-      h: g.h ? clamp(g.h, 12, 160) : undefined
+      h: g.h ? clamp(g.h, 12, 160) : undefined,
+      speed: g.speed ? clamp(g.speed, 0.4, 6) : undefined,
+      phase: g.phase !== undefined ? clamp(g.phase, -20, 20) : undefined
     }))
     : [];
 
   const st = raw.start || { x: 54, y: 590 };
-  const bs = raw.boss || { x: 326, y: 80, r: 28 };
-  const cleanId = typeof raw.id === 'string' && /^[a-zA-Z0-9_-]{4,28}$/.test(raw.id) && !raw.id.startsWith('seed-')
+  const bs = raw.boss || { x: 326, y: 80, r: 28, hp: 1 };
+  const cleanId = typeof raw.id === 'string' && /^[a-zA-Z0-9_-]{4,28}$/.test(raw.id) && !/^(seed|ums|ojingeo)-/.test(raw.id)
     ? raw.id
     : 'm-' + randomBytes(4).toString('hex');
 
@@ -194,6 +199,9 @@ function sanitizeMap(raw) {
     mode: MODES.includes(raw.mode) ? raw.mode : 'drag',
     winRule: RULES.includes(raw.winRule) ? raw.winRule : 'boss',
     surviveSec: clamp(raw.surviveSec || 15, 5, 120),
+    killGoal: clamp(raw.killGoal || 15, 3, 100),
+    canShoot: Boolean(raw.canShoot),
+    buildTower: Boolean(raw.buildTower),
     seed: false,
     plays: 0,
     createdAt: Date.now(),
@@ -202,6 +210,7 @@ function sanitizeMap(raw) {
       x: clamp(bs.x, 24, 366),
       y: clamp(bs.y, 24, 636),
       r: clamp(bs.r || 28, 16, 48),
+      hp: clamp(bs.hp || 1, 1, 200),
       pattern: PATS.includes(bs.pattern) ? bs.pattern : 'none',
       range: clamp(bs.range || 0, 0, 180),
       speed: clamp(bs.speed || 1.4, -6, 6) || 1.4
@@ -250,7 +259,7 @@ export default async function handler(req, res) {
       const { maps, plays } = await dbListAll();
       const seedPlays = {};
       for (const [k, v] of Object.entries(plays)) {
-        if (k.startsWith('seed-')) seedPlays[k] = v;
+        if (/^(seed|ums|ojingeo)-/.test(k)) seedPlays[k] = v;
       }
       const merged = maps.map((m) => ({
         ...m,

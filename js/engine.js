@@ -1,15 +1,15 @@
-// 종이게임 유니티/로블록스급 2D 게임 엔진
-// - 3가지 물리 모드: 자유 끌기(drag) / 중력 점프(jump) / 우주 무중력(space)
-// - 3가지 승리 규칙: 보스 터치(boss) / 코인 모두 모으기(coins) / 시간 버티기(survive)
-// - 기믹: 대포·탄알, 포탈, 스프링, 코인, 열쇠·잠긴문, 체크포인트, 바람패드, 방패, 움직이는/얼음/탄성/사라지는 발판
+// 종이게임 유니티/로블록스/스타 유즈맵급 2D 통합 게임 엔진
+// - 물리 3종: 자유 끌기(drag) / 중력 점프(jump) / 우주 무중력(space)
+// - 승리 규칙 4종: 보스 터치·격파(boss) / 코인 수집(coins) / 생존 버티기(survive) / 목표 처치(kill)
+// - 스타 유즈맵 엔진: 적 소환기(spawner), 아군 기지(base), 아군 포탑(ally), 랜덤 타워 소환, 영웅 강화, 자동 사격 카이팅, 레이드 보스 HP, 바운드 폭발칸(pulse)
 
 import {
   PAPER_W, PAPER_H, MARGIN_L, MARGIN_R, MARGIN_T, MARGIN_B,
   drawPaperBase, drawWall, getWallRect, isWallSolidAt,
   drawObstacleTrack, drawObstacle, drawBullet, drawGimmick,
   drawStartFlag, drawBoss, drawPlayer, drawParticles, getObstaclePos,
-  drawPeerAvatar, drawSpeechBubble
-} from './sketch.js?v=2.0';
+  drawPeerAvatar, drawSpeechBubble, drawEnemy, drawHeroShot
+} from './sketch.js?v=2.3';
 import { sfx } from './sfx.js?v=2.2';
 
 const PLAYER_WALL_R = 13;
@@ -46,8 +46,8 @@ export class GameEngine {
     this.elapsedMs = 0;
     this.tries = 1;
 
-    this.player = { x: 58, y: 580, vx: 0, vy: 0, onGround: false, coyote: 0 };
-    this.spawn = { x: 58, y: 580 };
+    this.player = { x: 54, y: 590, vx: 0, vy: 0, onGround: false, coyote: 0 };
+    this.spawn = { x: 54, y: 590 };
     this.hasShield = false;
     this.unlockedDoors = false;
     this.collectedIds = new Set();
@@ -60,21 +60,36 @@ export class GameEngine {
     this.graceTimer = 0;
     this.shake = 0;
 
-    // 포인터(터치/마우스) + 점프 모드 입력 상태
+    // 입력
     this.dragging = false;
     this.activePointerId = null;
     this.lastPtr = null;
     this.pendingDx = 0;
     this.pendingDy = 0;
     this.hasMovedOnce = false;
-    this.pad = { left: false, right: false, jump: false };
+    this.pad = { left: false, right: false, up: false, down: false, jump: false };
     this.jumpQueued = false;
 
-    // 동적 런타임 상태 (추격 장애물, 대포 쿨다운, 총알, 보스 위치)
+    // 동적 전투·유즈맵 런타임 상태
     this.followPos = new Map();
     this.turretCd = new Map();
+    this.spawnerCd = new Map();
+    this.allyCd = new Map();
+    this.allyAim = new Map();
     this.bullets = [];
+    this.heroShots = [];
+    this.enemies = [];
+    this.runtimeAllies = [];
     this.prevWallRects = new Map();
+
+    this.baseHp = 10;
+    this.baseMaxHp = 10;
+    this.bossHp = 1;
+    this.bossShotCd = 2.0;
+    this.heroShotCd = 0;
+    this.heroLv = 1;
+    this.gold = 0;
+    this.kills = 0;
 
     this.trail = [];
     this.particles = [];
@@ -85,18 +100,9 @@ export class GameEngine {
     this._bindInput();
   }
 
-  setPeers(peers) {
-    this.peers = Array.isArray(peers) ? peers : [];
-  }
-
-  setMyEmote(emoteId) {
-    this.myEmote = emoteId || '';
-    this.myEmoteAt = emoteId ? Date.now() : 0;
-  }
-
-  getPlayerState() {
-    return { x: this.player.x, y: this.player.y, cleared: this.cleared };
-  }
+  setPeers(peers) { this.peers = Array.isArray(peers) ? peers : []; }
+  setMyEmote(emoteId) { this.myEmote = emoteId || ''; this.myEmoteAt = emoteId ? Date.now() : 0; }
+  getPlayerState() { return { x: this.player.x, y: this.player.y, cleared: this.cleared }; }
 
   _resizeCanvas() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -119,17 +125,69 @@ export class GameEngine {
   }
 
   setPadInput(key, pressed) {
-    if (key === 'jump' && pressed) {
-      this.jumpQueued = true;
-      this.hasMovedOnce = true;
-    }
+    if (key === 'jump' && pressed) { this.jumpQueued = true; this.hasMovedOnce = true; }
     if (pressed) this.hasMovedOnce = true;
     this.pad[key] = pressed;
   }
 
+  // 인게임 랜덤 타워 소환 (스타 랜덤 타워 디펜스!)
+  summonRandomTower() {
+    if (!this.map || this.cleared) return false;
+    const cost = 10;
+    if (this.gold < cost) {
+      this.onBanner(`골드 부족! (${this.gold}/${cost}G)`);
+      return false;
+    }
+    if (this.runtimeAllies.length >= 16) {
+      this.onBanner('포탑은 최대 16개까지 설치할 수 있어요!');
+      return false;
+    }
+    this.gold -= cost;
+    this.hasMovedOnce = true;
+    const pair = Math.floor(Math.random() * 4);
+    const names = ['일반 연필포탑', '황금 연사포탑', '보라 3갈래포탑', '하늘 빙결포탑'];
+    const id = `rt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+    this.runtimeAllies.push({
+      id,
+      type: 'ally',
+      x: clamp(this.player.x, MARGIN_L + 22, MARGIN_R - 22),
+      y: clamp(this.player.y, MARGIN_T + 22, MARGIN_B - 22),
+      pair,
+      size: 16
+    });
+    this.allyCd.set(id, 0.2);
+    sfx.place();
+    this._spawnBurst(this.player.x, this.player.y, 'coin');
+    this.onBanner(`${names[pair]} 소환!`);
+    this._emitHud();
+    return true;
+  }
+
+  // 인게임 영웅 강화 (스타 영웅 키우기!)
+  upgradeHero() {
+    if (!this.map || this.cleared) return false;
+    if (this.heroLv >= 4) {
+      this.onBanner('이미 최고 레벨(Lv.4)이에요!');
+      return false;
+    }
+    const cost = 12 + (this.heroLv - 1) * 6;
+    if (this.gold < cost) {
+      this.onBanner(`골드 부족! (${this.gold}/${cost}G)`);
+      return false;
+    }
+    this.gold -= cost;
+    this.heroLv += 1;
+    this.hasMovedOnce = true;
+    sfx.unlock();
+    this._spawnBurst(this.player.x, this.player.y, 'clear');
+    const desc = ['', '', '연사력 UP!', '2갈래 연필탄!', '3갈래 최강 영웅!'][this.heroLv];
+    this.onBanner(`영웅 Lv.${this.heroLv}! ${desc}`);
+    this._emitHud();
+    return true;
+  }
+
   _bindInput() {
     const c = this.canvas;
-
     c.addEventListener('pointerdown', (e) => {
       if (!this.running || this.cleared) return;
       e.preventDefault();
@@ -142,11 +200,7 @@ export class GameEngine {
       this.pendingDx = 0;
       this.pendingDy = 0;
       this.hasMovedOnce = true;
-
-      // 점프 모드에서는 종이 위쪽을 탭해도 점프!
-      if (this.map && this.map.mode === 'jump' && p.y < this.player.y - 25) {
-        this.jumpQueued = true;
-      }
+      if (this.map && this.map.mode === 'jump' && p.y < this.player.y - 25) this.jumpQueued = true;
       this._emitHud();
     }, { passive: false });
 
@@ -159,9 +213,7 @@ export class GameEngine {
         const dy = p.y - this.lastPtr.y;
         this.pendingDx += dx;
         this.pendingDy += dy;
-        if (this.map && this.map.mode === 'jump' && dy < -14) {
-          this.jumpQueued = true;
-        }
+        if (this.map && this.map.mode === 'jump' && dy < -14) this.jumpQueued = true;
       }
       this.lastPtr = p;
     }, { passive: false });
@@ -177,7 +229,6 @@ export class GameEngine {
     c.addEventListener('pointerup', onUp);
     c.addEventListener('pointercancel', onUp);
 
-    // 데스크톱 키보드 지원 (방향키 / WASD / 스페이스)
     window.addEventListener('keydown', (e) => {
       if (!this.running || this.cleared) return;
       if (['ArrowLeft', 'a', 'A'].includes(e.key)) { this.pad.left = true; this.hasMovedOnce = true; }
@@ -207,6 +258,9 @@ export class GameEngine {
     this.particles = [];
     this.trail = [];
     this.bullets = [];
+    this.heroShots = [];
+    this.enemies = [];
+    this.runtimeAllies = [];
     this.shake = 0;
     this.collectedIds = new Set();
     this.unlockedDoors = false;
@@ -215,6 +269,15 @@ export class GameEngine {
     this.portalCd = 0;
     this.pad = { left: false, right: false, up: false, down: false, jump: false };
     this.jumpQueued = false;
+
+    this.baseMaxHp = 10;
+    this.baseHp = this.baseMaxHp;
+    this.bossHp = Math.max(1, Number(map && map.boss && map.boss.hp) || 1);
+    this.bossShotCd = 1.6;
+    this.heroShotCd = 0.2;
+    this.heroLv = 1;
+    this.gold = map && map.buildTower ? 15 : 0;
+    this.kills = 0;
 
     const st = (map && map.start) || { x: 54, y: 590 };
     this.spawn = { x: st.x, y: st.y };
@@ -233,11 +296,21 @@ export class GameEngine {
   _resetRuntimeEntities() {
     this.followPos.clear();
     this.turretCd.clear();
+    this.spawnerCd.clear();
+    this.allyCd.clear();
+    this.allyAim.clear();
     this.bullets = [];
+    this.heroShots = [];
+    this.enemies = [];
     this.prevWallRects.clear();
+
     for (const o of (this.map && this.map.obstacles) || []) {
       if (o.pattern === 'follow') this.followPos.set(o.id, { x: o.x, y: o.y });
       if (o.type === 'turret') this.turretCd.set(o.id, 0.8 + (o.phase || 0) * 0.25);
+    }
+    for (const g of (this.map && this.map.gimmicks) || []) {
+      if (g.type === 'spawner') this.spawnerCd.set(g.id, 0.6 + (g.phase || 0) * 0.3);
+      if (g.type === 'ally') this.allyCd.set(g.id, 0.3);
     }
     for (const w of (this.map && this.map.walls) || []) {
       this.prevWallRects.set(w.id, getWallRect(w, this.time));
@@ -254,7 +327,6 @@ export class GameEngine {
     this.pendingDx = 0;
     this.pendingDy = 0;
     this.bullets = [];
-    // 추격 장애물 원위치
     for (const o of (this.map && this.map.obstacles) || []) {
       if (o.pattern === 'follow') this.followPos.set(o.id, { x: o.x, y: o.y });
     }
@@ -263,15 +335,25 @@ export class GameEngine {
       this.activePointerId = null;
       this.lastPtr = null;
       this.hurtTimer = 0.45;
-      this.graceTimer = 0.4;
+      this.graceTimer = 0.5;
       this.trail = [];
-      if (this.map && this.map.winRule === 'survive') {
+      if (this.map && this.map.winRule === 'survive' && !this._hasBase()) {
         this.elapsedMs = 0;
+        this.enemies = [];
       }
     } else {
       this.hurtTimer = 0;
       this.graceTimer = 0.25;
     }
+  }
+
+  _hasBase() {
+    return ((this.map && this.map.gimmicks) || []).some((g) => g.type === 'base');
+  }
+
+  _canHeroShoot() {
+    if (!this.map) return false;
+    return Boolean(this.map.canShoot || this.map.buildTower || this.map.winRule === 'kill' || (this.map.boss && Number(this.map.boss.hp) > 1));
   }
 
   _getCoinCounts() {
@@ -284,6 +366,7 @@ export class GameEngine {
     const coins = this._getCoinCounts();
     const winRule = (this.map && this.map.winRule) || 'boss';
     const surviveSec = Number(this.map && this.map.surviveSec) || 15;
+    const killGoal = Number(this.map && this.map.killGoal) || 15;
     this.onHud({
       tries: this.tries,
       elapsedMs: this.elapsedMs,
@@ -292,7 +375,13 @@ export class GameEngine {
       coinsTotal: coins.total,
       hasShield: this.hasShield,
       winRule,
-      surviveLeft: Math.max(0, surviveSec - this.elapsedMs / 1000)
+      surviveLeft: Math.max(0, surviveSec - this.elapsedMs / 1000),
+      kills: this.kills,
+      killGoal,
+      gold: this.gold,
+      heroLv: this.heroLv,
+      buildTower: Boolean(this.map && this.map.buildTower),
+      baseHp: this._hasBase() ? this.baseHp : null
     });
   }
 
@@ -315,10 +404,7 @@ export class GameEngine {
     this.running = false;
     this.dragging = false;
     this.activePointerId = null;
-    if (this.rafId) {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = 0;
-    }
+    if (this.rafId) { cancelAnimationFrame(this.rafId); this.rafId = 0; }
   }
 
   _spawnBurst(x, y, type) {
@@ -328,29 +414,29 @@ export class GameEngine {
       coin: ['#ffd43b', '#fff5b8', '#ff9f43'],
       portal: ['#3b9eff', '#ff8c38', '#a259ff'],
       shield: ['#38bdf8', '#bae6fd', '#ffffff'],
+      enemy: ['#ef4444', '#a855f7', '#ffca28'],
       spike: ['#e65a44', '#ffca28', '#fbf3dd']
     };
     const colors = palette[type] || palette.spike;
-    const count = type === 'clear' ? 44 : type === 'bomb' ? 22 : 13;
+    const count = type === 'clear' ? 44 : type === 'bomb' ? 20 : 10;
     for (let i = 0; i < count; i++) {
       const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
-      const spd = type === 'clear' ? 80 + Math.random() * 175 : 45 + Math.random() * 110;
+      const spd = type === 'clear' ? 80 + Math.random() * 175 : 42 + Math.random() * 98;
       this.particles.push({
         x, y,
         vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd - (type === 'clear' ? 65 : 12),
-        r: type === 'clear' ? 4.5 + Math.random() * 3.5 : 3 + Math.random() * 3.8,
+        vy: Math.sin(ang) * spd - (type === 'clear' ? 65 : 10),
+        r: type === 'clear' ? 4.5 + Math.random() * 3.5 : 2.8 + Math.random() * 3.4,
         rot: Math.random() * Math.PI * 2,
         vrot: (Math.random() - 0.5) * 10,
         color: colors[i % colors.length],
         shape: type === 'clear' ? 'confetti' : type === 'coin' || type === 'spike' ? 'star' : 'dot',
-        life: type === 'clear' ? 1.2 + Math.random() * 0.6 : 0.4 + Math.random() * 0.22,
-        maxLife: type === 'clear' ? 1.6 : 0.55
+        life: type === 'clear' ? 1.2 + Math.random() * 0.6 : 0.36 + Math.random() * 0.2,
+        maxLife: type === 'clear' ? 1.6 : 0.5
       });
     }
   }
 
-  // 현재 활성 충돌 벽 목록 (일반/특수 벽 + 잠긴 문)
   _getActiveSolids() {
     const list = [];
     for (const w of this.map.walls || []) {
@@ -419,32 +505,23 @@ export class GameEngine {
 
     let hitWallKind = null;
     for (let i = 0; i < steps; i++) {
-      // X
       const nx = clamp(this.player.x + sx, MARGIN_L + PLAYER_WALL_R, MARGIN_R - PLAYER_WALL_R);
       let blockedX = false;
       for (const s of solids) {
         if (circleRectOverlap(nx, this.player.y, PLAYER_WALL_R, s)) {
-          blockedX = true;
-          hitWallKind = s.kind;
-          break;
+          blockedX = true; hitWallKind = s.kind; break;
         }
       }
-      if (!blockedX) {
-        this.player.x = nx;
-      } else if (mode === 'space') {
-        this.player.vx *= -0.78;
-      } else if (mode === 'jump') {
-        this.player.vx = 0;
-      }
+      if (!blockedX) this.player.x = nx;
+      else if (mode === 'space') this.player.vx *= -0.78;
+      else if (mode === 'jump') this.player.vx = 0;
 
-      // Y
       const ny = clamp(this.player.y + sy, MARGIN_T + PLAYER_WALL_R, MARGIN_B - PLAYER_WALL_R);
       let blockedY = false;
       let landedSolid = null;
       for (const s of solids) {
         if (circleRectOverlap(this.player.x, ny, PLAYER_WALL_R, s)) {
-          blockedY = true;
-          hitWallKind = s.kind;
+          blockedY = true; hitWallKind = s.kind;
           if (sy > 0) landedSolid = s;
           break;
         }
@@ -459,12 +536,9 @@ export class GameEngine {
         if (mode === 'jump') {
           if (sy > 0) {
             if (landedSolid && landedSolid.kind === 'bounce') {
-              this.player.vy = -520;
-              this.player.onGround = false;
-              sfx.spring();
+              this.player.vy = -520; this.player.onGround = false; sfx.spring();
             } else {
-              this.player.vy = 0;
-              this.player.onGround = true;
+              this.player.vy = 0; this.player.onGround = true;
               this._standingWallId = landedSolid ? landedSolid.id : null;
               this._standingWallKind = landedSolid ? landedSolid.kind : 'solid';
             }
@@ -483,9 +557,7 @@ export class GameEngine {
   _getBossPos() {
     const boss = this.map.boss;
     if (!boss) return null;
-    if (boss.pattern && boss.pattern !== 'none') {
-      return getObstaclePos(boss, this.time);
-    }
+    if (boss.pattern && boss.pattern !== 'none') return getObstaclePos(boss, this.time);
     return { x: boss.x, y: boss.y };
   }
 
@@ -493,13 +565,22 @@ export class GameEngine {
     if (!this.map || this.cleared) return false;
     const winRule = this.map.winRule || 'boss';
 
-    // 1. 기믹 체크 (코인, 열쇠, 체크포인트, 방패, 포탈, 스프링, 바람)
+    // 1. 기믹 체크
     for (const g of this.map.gimmicks || []) {
       if (this.collectedIds.has(g.id)) continue;
       const d = Math.hypot(this.player.x - g.x, this.player.y - g.y);
 
-      if (g.type === 'coin' && d < PLAYER_WALL_R + 13) {
+      if (g.type === 'pulse' && this.graceTimer <= 0) {
+        const w = g.w || 58;
+        const h = g.h || 58;
+        const period = Math.max(1.4, 3.6 - (Number(g.speed) || 1.8) * 0.45);
+        const cyc = ((this.time + (Number(g.phase) || 0)) % period + period) % period;
+        if (cyc / period >= 0.78 && Math.abs(this.player.x - g.x) < w / 2 - 4 && Math.abs(this.player.y - g.y) < h / 2 - 4) {
+          return this._triggerHit('bomb');
+        }
+      } else if (g.type === 'coin' && d < PLAYER_WALL_R + 13) {
         this.collectedIds.add(g.id);
+        this.gold += 5;
         sfx.coin();
         this._spawnBurst(g.x, g.y, 'coin');
         this._emitHud();
@@ -545,21 +626,16 @@ export class GameEngine {
         this.springActiveId = g.id;
         this.springAnim = 0.22;
         sfx.spring();
-        if (this.map.mode === 'jump') {
-          this.player.vy = -590;
-          this.player.onGround = false;
-        } else if (this.map.mode === 'space') {
-          this.player.vy = -340;
-        } else {
-          this.pendingDy -= 95;
-        }
+        if (this.map.mode === 'jump') { this.player.vy = -590; this.player.onGround = false; }
+        else if (this.map.mode === 'space') { this.player.vy = -340; }
+        else { this.pendingDy -= 95; }
       } else if (g.type === 'boost' && d < PLAYER_WALL_R + 16) {
         const dir = g.dir || 0;
         const bx = dir === 1 ? 1 : dir === 3 ? -1 : 0;
         const by = dir === 2 ? 1 : dir === 0 ? -1 : 0;
         if (this.map.mode === 'drag') {
-          this.player.x = clamp(this.player.x + bx * 5.2, MARGIN_L + PLAYER_WALL_R, MARGIN_R - PLAYER_WALL_R);
-          this.player.y = clamp(this.player.y + by * 5.2, MARGIN_T + PLAYER_WALL_R, MARGIN_B - PLAYER_WALL_R);
+          this.player.x = clamp(this.player.x + bx * 5.6, MARGIN_L + PLAYER_WALL_R, MARGIN_R - PLAYER_WALL_R);
+          this.player.y = clamp(this.player.y + by * 5.6, MARGIN_T + PLAYER_WALL_R, MARGIN_B - PLAYER_WALL_R);
         } else {
           this.player.vx += bx * 32;
           this.player.vy += by * 32;
@@ -567,22 +643,24 @@ export class GameEngine {
       }
     }
 
-    // 2. 보스 클리어 체크
-    if (winRule === 'boss' || (winRule === 'coins' && this._getCoinCounts().total === 0)) {
-      const boss = this.map.boss;
-      if (boss) {
-        const bp = this._getBossPos();
-        const br = (boss.r || 28) * 0.96;
-        if (Math.hypot(this.player.x - bp.x, this.player.y - bp.y) <= PLAYER_WALL_R + br) {
+    // 2. 보스 접촉 판정 (HP 1이면 터치 즉시 클리어, 레이드 보스 HP > 1이면 접촉 시 피격!)
+    const boss = this.map.boss;
+    const isRaidBoss = boss && Number(boss.hp) > 1;
+    if (boss && (winRule === 'boss' || (winRule === 'coins' && this._getCoinCounts().total === 0))) {
+      const bp = this._getBossPos();
+      const br = (boss.r || 28) * 0.94;
+      if (Math.hypot(this.player.x - bp.x, this.player.y - bp.y) <= PLAYER_WALL_R + br) {
+        if (!isRaidBoss) {
           this._triggerClear();
           return true;
         }
+        return this._triggerHit('bomb');
       }
     }
 
     if (this.graceTimer > 0) return false;
 
-    // 3. 장애물 충돌 체크
+    // 3. 장애물 충돌
     for (const obs of this.map.obstacles || []) {
       const pos = getObstaclePos(obs, this.time, this.followPos.get(obs.id));
       const hitR = (obs.size || 17) * (obs.type === 'spike' ? 0.64 : obs.type === 'turret' ? 0.72 : 0.75);
@@ -591,7 +669,15 @@ export class GameEngine {
       }
     }
 
-    // 4. 대포 총알 충돌 체크
+    // 4. 소환된 적 충돌
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      if (Math.hypot(this.player.x - e.x, this.player.y - e.y) < PLAYER_HIT_R + (e.r || 12) * 0.85) {
+        return this._triggerHit('mover');
+      }
+    }
+
+    // 5. 적 대포/보스 총알 충돌
     for (let i = this.bullets.length - 1; i >= 0; i--) {
       const b = this.bullets[i];
       if (Math.hypot(this.player.x - b.x, this.player.y - b.y) < PLAYER_HIT_R + (b.r || 6)) {
@@ -603,9 +689,237 @@ export class GameEngine {
     return false;
   }
 
+  _findNearestTarget(x, y, maxRange) {
+    let best = null;
+    let bestD = maxRange;
+    for (const e of this.enemies) {
+      const d = Math.hypot(e.x - x, e.y - y);
+      if (d < bestD) { bestD = d; best = { kind: 'enemy', ref: e, x: e.x, y: e.y }; }
+    }
+    const boss = this.map.boss;
+    if (boss && Number(boss.hp) > 1 && this.bossHp > 0 && (this.map.winRule || 'boss') === 'boss') {
+      const bp = this._getBossPos();
+      const d = Math.hypot(bp.x - x, bp.y - y);
+      if (d < bestD) { bestD = d; best = { kind: 'boss', ref: boss, x: bp.x, y: bp.y }; }
+    }
+    return best;
+  }
+
+  _fireHeroShot(x, y, ang, { dmg = 1, slow = false, pierce = false, spd = 330 } = {}) {
+    this.heroShots.push({ x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, dmg, slow, pierce, r: 4.8, life: 1.5 });
+  }
+
+  _updateUmsCombat(dt, solids) {
+    const base = (this.map.gimmicks || []).find((g) => g.type === 'base') || null;
+    const spawners = (this.map.gimmicks || []).filter((g) => g.type === 'spawner');
+    const allAllies = [
+      ...(this.map.gimmicks || []).filter((g) => g.type === 'ally'),
+      ...this.runtimeAllies
+    ];
+
+    // 1. 적 소환기
+    if (this.hasMovedOnce || base) {
+      for (const sp of spawners) {
+        let cd = (this.spawnerCd.get(sp.id) ?? 1.0) - dt;
+        if (cd <= 0) {
+          if (this.enemies.length < 26) {
+            const isTank = (sp.dir || 0) % 2 === 1 || Math.random() < 0.22;
+            const hp = isTank ? 5 : 2;
+            const spd = (isTank ? 48 : 74) * (0.7 + (Number(sp.speed) || 1.8) * 0.2);
+            this.enemies.push({
+              id: `e-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+              x: sp.x + (Math.random() - 0.5) * 14,
+              y: sp.y + (Math.random() - 0.5) * 14,
+              r: isTank ? 14 : 11,
+              hp,
+              maxHp: hp,
+              spd,
+              kind: isTank ? 'tank' : 'fast',
+              slow: 0,
+              steerDir: Math.random() > 0.5 ? 1 : -1
+            });
+          }
+          cd = Math.max(0.65, 2.35 - (Number(sp.speed) || 1.8) * 0.35);
+        }
+        this.spawnerCd.set(sp.id, cd);
+      }
+    }
+
+    // 2. 적 이동 (기지가 있으면 기지로 진격, 없으면 플레이어 추격)
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      if (e.slow > 0) e.slow = Math.max(0, e.slow - dt);
+      const tgt = base ? { x: base.x, y: base.y } : { x: this.player.x, y: this.player.y };
+      const dx = tgt.x - e.x;
+      const dy = tgt.y - e.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      const curSpd = e.spd * (e.slow > 0 ? 0.45 : 1) * dt;
+      const vx = (dx / dist) * curSpd;
+      const vy = (dy / dist) * curSpd;
+
+      const nx = clamp(e.x + vx, MARGIN_L + e.r, MARGIN_R - e.r);
+      const ny = clamp(e.y + vy, MARGIN_T + e.r, MARGIN_B - e.r);
+      let hitX = false;
+      let hitY = false;
+      for (const s of solids) {
+        if (circleRectOverlap(nx, e.y, e.r, s)) hitX = true;
+        if (circleRectOverlap(e.x, ny, e.r, s)) hitY = true;
+      }
+      if (!hitX) e.x = nx;
+      if (!hitY) e.y = ny;
+      // 벽에 막히면 통로 방향으로 미끄러짐 (타워 디펜스 통로 우회!)
+      if (hitY && !hitX) {
+        const slideX = clamp(e.x + e.steerDir * curSpd * 1.15, MARGIN_L + e.r, MARGIN_R - e.r);
+        let blocked = false;
+        for (const s of solids) if (circleRectOverlap(slideX, e.y, e.r, s)) { blocked = true; break; }
+        if (!blocked && slideX !== e.x) e.x = slideX;
+        else e.steerDir *= -1;
+      } else if (hitX && !hitY) {
+        e.y = clamp(e.y + (dy >= 0 ? 1 : -1) * curSpd, MARGIN_T + e.r, MARGIN_B - e.r);
+      }
+
+      // 아군 기지 피격 체크
+      if (base && Math.hypot(e.x - base.x, e.y - base.y) < e.r + 22) {
+        this.enemies.splice(i, 1);
+        this.baseHp = Math.max(0, this.baseHp - 1);
+        this.shake = 7;
+        sfx.hitBomb();
+        this._spawnBurst(base.x, base.y, 'bomb');
+        if (this.baseHp <= 0) {
+          this.tries += 1;
+          this.onBanner('기지가 무너졌어요! 다시 도전!');
+          this.baseHp = this.baseMaxHp;
+          this.enemies = [];
+          this.elapsedMs = 0;
+          this.kills = 0;
+          this._resetPlayer(true);
+        }
+        this._emitHud();
+      }
+    }
+
+    // 3. 영웅 자동 사격 (컨트롤·디펜스·보스 레이드)
+    if (this._canHeroShoot()) {
+      this.heroShotCd -= dt;
+      if (this.heroShotCd <= 0) {
+        const t = this._findNearestTarget(this.player.x, this.player.y, 215);
+        if (t) {
+          const ang = Math.atan2(t.y - this.player.y, t.x - this.player.x);
+          const dmg = this.heroLv === 1 ? 1 : this.heroLv === 2 ? 1.4 : this.heroLv === 3 ? 1.6 : 2.0;
+          if (this.heroLv >= 4) {
+            this._fireHeroShot(this.player.x, this.player.y, ang - 0.18, { dmg });
+            this._fireHeroShot(this.player.x, this.player.y, ang, { dmg });
+            this._fireHeroShot(this.player.x, this.player.y, ang + 0.18, { dmg });
+          } else if (this.heroLv === 3) {
+            this._fireHeroShot(this.player.x, this.player.y, ang - 0.1, { dmg });
+            this._fireHeroShot(this.player.x, this.player.y, ang + 0.1, { dmg });
+          } else {
+            this._fireHeroShot(this.player.x, this.player.y, ang, { dmg });
+          }
+          sfx.shoot();
+          this.heroShotCd = this.heroLv >= 2 ? 0.28 : 0.4;
+        }
+      }
+    }
+
+    // 4. 아군 포탑 자동 사격
+    for (const ally of allAllies) {
+      let cd = (this.allyCd.get(ally.id) ?? 0.3) - dt;
+      const t = this._findNearestTarget(ally.x, ally.y, 200);
+      if (t) {
+        const ang = Math.atan2(t.y - ally.y, t.x - ally.x);
+        this.allyAim.set(ally.id, ang);
+        if (cd <= 0) {
+          const tier = (ally.pair || 0) % 4;
+          if (tier === 2) {
+            this._fireHeroShot(ally.x, ally.y, ang - 0.2, { dmg: 1.1, pierce: true });
+            this._fireHeroShot(ally.x, ally.y, ang, { dmg: 1.1, pierce: true });
+            this._fireHeroShot(ally.x, ally.y, ang + 0.2, { dmg: 1.1, pierce: true });
+            cd = 0.72;
+          } else if (tier === 3) {
+            this._fireHeroShot(ally.x, ally.y, ang, { dmg: 1.1, slow: true });
+            cd = 0.52;
+          } else if (tier === 1) {
+            this._fireHeroShot(ally.x, ally.y, ang, { dmg: 1.0 });
+            cd = 0.28;
+          } else {
+            this._fireHeroShot(ally.x, ally.y, ang, { dmg: 1.4 });
+            cd = 0.52;
+          }
+        }
+      }
+      this.allyCd.set(ally.id, cd);
+    }
+
+    // 5. 레이드 보스 탄막 발사 (HP > 1일 때)
+    const boss = this.map.boss;
+    if (boss && Number(boss.hp) > 1 && this.bossHp > 0 && this.hasMovedOnce && (this.map.winRule || 'boss') === 'boss') {
+      this.bossShotCd -= dt;
+      if (this.bossShotCd <= 0) {
+        const bp = this._getBossPos();
+        const baseAng = Math.atan2(this.player.y - bp.y, this.player.x - bp.x);
+        [-0.3, 0, 0.3].forEach((off) => {
+          this.bullets.push({
+            x: bp.x, y: bp.y,
+            vx: Math.cos(baseAng + off) * 145,
+            vy: Math.sin(baseAng + off) * 145,
+            r: 5.5, life: 4
+          });
+        });
+        this.bossShotCd = 2.2;
+      }
+    }
+
+    // 6. 아군 연필탄 이동 & 명중 판정
+    for (let i = this.heroShots.length - 1; i >= 0; i--) {
+      const b = this.heroShots[i];
+      b.life -= dt;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      if (b.life <= 0 || b.x < MARGIN_L || b.x > MARGIN_R || b.y < MARGIN_T || b.y > MARGIN_B) {
+        this.heroShots.splice(i, 1);
+        continue;
+      }
+
+      let hit = false;
+      // 적 명중
+      for (let j = this.enemies.length - 1; j >= 0; j--) {
+        const e = this.enemies[j];
+        if (Math.hypot(b.x - e.x, b.y - e.y) < e.r + b.r) {
+          e.hp -= b.dmg;
+          if (b.slow) e.slow = 2.2;
+          hit = true;
+          if (e.hp <= 0) {
+            this.enemies.splice(j, 1);
+            this.kills += 1;
+            this.gold += e.kind === 'tank' ? 6 : 4;
+            this._spawnBurst(e.x, e.y, 'enemy');
+            if ((this.map.winRule || 'boss') === 'kill' && this.kills >= (Number(this.map.killGoal) || 15)) {
+              this._triggerClear();
+            }
+            this._emitHud();
+          }
+          break;
+        }
+      }
+      // 레이드 보스 명중
+      if (!hit && boss && Number(boss.hp) > 1 && this.bossHp > 0) {
+        const bp = this._getBossPos();
+        if (Math.hypot(b.x - bp.x, b.y - bp.y) < (boss.r || 28) + b.r) {
+          this.bossHp = Math.max(0, this.bossHp - b.dmg);
+          hit = true;
+          this._spawnBurst(b.x, b.y, 'coin');
+          if (this.bossHp <= 0) {
+            this._triggerClear();
+          }
+        }
+      }
+      if (hit) this.heroShots.splice(i, 1);
+    }
+  }
+
   _updateTurretsAndFollowers(dt, solids) {
     for (const obs of this.map.obstacles || []) {
-      // 추격 패턴 장애물
       if (obs.pattern === 'follow') {
         const cur = this.followPos.get(obs.id) || { x: obs.x, y: obs.y };
         const range = Math.max(48, obs.range || 90);
@@ -626,7 +940,6 @@ export class GameEngine {
         this.followPos.set(obs.id, cur);
       }
 
-      // 대포 발사
       if (obs.type === 'turret') {
         let cd = (this.turretCd.get(obs.id) ?? 1.0) - dt;
         if (cd <= 0) {
@@ -650,7 +963,6 @@ export class GameEngine {
       }
     }
 
-    // 탄알 이동 및 벽 충돌 소멸
     for (let i = this.bullets.length - 1; i >= 0; i--) {
       const b = this.bullets[i];
       b.life -= dt;
@@ -662,10 +974,7 @@ export class GameEngine {
       }
       let hitSolid = false;
       for (const s of solids) {
-        if (circleRectOverlap(b.x, b.y, b.r, s)) {
-          hitSolid = true;
-          break;
-        }
+        if (circleRectOverlap(b.x, b.y, b.r, s)) { hitSolid = true; break; }
       }
       if (hitSolid) this.bullets.splice(i, 1);
     }
@@ -684,24 +993,22 @@ export class GameEngine {
     const mode = this.map.mode || 'drag';
 
     if (!this.cleared) {
-      if (this.hasMovedOnce) {
+      if (this.hasMovedOnce || this._hasBase()) {
         this.elapsedMs += dt * 1000;
         if (this.map.winRule === 'survive') {
           const goal = Number(this.map.surviveSec) || 15;
-          if (this.elapsedMs / 1000 >= goal) {
-            this._triggerClear();
-          }
+          if (this.elapsedMs / 1000 >= goal) this._triggerClear();
         }
       }
 
       this._updateTurretsAndFollowers(dt, solids);
+      this._updateUmsCombat(dt, solids);
 
       if (mode === 'drag') {
         let dx = this.pendingDx;
         let dy = this.pendingDy;
         this.pendingDx = 0;
         this.pendingDy = 0;
-        // 키보드 보조
         const kspd = 240 * dt;
         if (this.pad.left) dx -= kspd;
         if (this.pad.right) dx += kspd;
@@ -714,7 +1021,6 @@ export class GameEngine {
         this.player.vx = this.player.x - px;
         this.player.vy = this.player.y - py;
       } else if (mode === 'jump') {
-        // 움직이는 발판 탑승 보정
         if (this.player.onGround && this._standingWallId) {
           const w = (this.map.walls || []).find((it) => it.id === this._standingWallId);
           const prev = this.prevWallRects.get(this._standingWallId);
@@ -724,7 +1030,6 @@ export class GameEngine {
             this.player.y = clamp(this.player.y + (cur.y - prev.y), MARGIN_T + PLAYER_WALL_R, MARGIN_B - PLAYER_WALL_R);
           }
         }
-
         const dir = (this.pad.right ? 1 : 0) - (this.pad.left ? 1 : 0);
         const dragBoost = this.pendingDx * 14;
         this.pendingDx = 0;
@@ -733,25 +1038,17 @@ export class GameEngine {
         const accel = isIce ? 0.1 : 0.35;
         const targetVx = dir * 215 + clamp(dragBoost, -230, 230);
         this.player.vx += (targetVx - this.player.vx) * accel;
-
         if (this.player.onGround) this.player.coyote = 0.11;
         else this.player.coyote = Math.max(0, this.player.coyote - dt);
-
         if (this.jumpQueued && this.player.coyote > 0) {
-          this.player.vy = -445;
-          this.player.onGround = false;
-          this.player.coyote = 0;
-          this._standingWallId = null;
-          sfx.jump();
+          this.player.vy = -445; this.player.onGround = false; this.player.coyote = 0; this._standingWallId = null; sfx.jump();
         }
         this.jumpQueued = false;
-
         this.player.vy = Math.min(640, this.player.vy + 1060 * dt);
         this.player.onGround = false;
         this._standingWallId = null;
         this._moveSubstepped(this.player.vx * dt, this.player.vy * dt, solids, 'jump');
       } else {
-        // 우주 무중력 관성 모드
         const thrustX = this.pendingDx * 16 + ((this.pad.right ? 1 : 0) - (this.pad.left ? 1 : 0)) * 420 * dt;
         const thrustY = this.pendingDy * 16 + ((this.pad.down ? 1 : 0) - (this.pad.up ? 1 : 0)) * 420 * dt;
         this.pendingDx = 0;
@@ -761,37 +1058,25 @@ export class GameEngine {
         this._moveSubstepped(this.player.vx * dt, this.player.vy * dt, solids, 'space');
       }
 
-      if (!this.cleared) {
-        this._checkGimmicksAndHazards();
-      }
+      if (!this.cleared) this._checkGimmicksAndHazards();
 
       if (Math.hypot(this.player.vx, this.player.vy) > 1.3) {
         this.trail.push({ x: this.player.x, y: this.player.y, life: 0.36 });
         if (this.trail.length > 22) this.trail.shift();
       }
-
       this._emitHud();
     }
 
-    // 움직이는 발판 이전 위치 저장
-    for (const w of this.map.walls || []) {
-      this.prevWallRects.set(w.id, getWallRect(w, this.time));
-    }
-
+    for (const w of this.map.walls || []) this.prevWallRects.set(w.id, getWallRect(w, this.time));
     for (let i = this.trail.length - 1; i >= 0; i--) {
       this.trail[i].life -= dt;
       if (this.trail[i].life <= 0) this.trail.splice(i, 1);
     }
-
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.life -= dt;
-      if (p.life <= 0) {
-        this.particles.splice(i, 1);
-        continue;
-      }
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
+      if (p.life <= 0) { this.particles.splice(i, 1); continue; }
+      p.x += p.vx * dt; p.y += p.vy * dt;
       p.vy += (p.shape === 'confetti' ? 210 : 85) * dt;
       p.rot += p.vrot * dt;
     }
@@ -810,18 +1095,30 @@ export class GameEngine {
 
     drawPaperBase(ctx, { themeId, showGrid: false });
 
-    // 벽 & 발판
+    // 바운드 폭발칸은 바닥 레이어에 먼저 그림
+    (this.map.gimmicks || []).filter((g) => g.type === 'pulse').forEach((g) => {
+      drawGimmick(ctx, g, this.time, { themeId });
+    });
+
     (this.map.walls || []).forEach((w, i) => {
       drawWall(ctx, w, i, { themeId, t: this.time, editorMode: false });
     });
 
-    // 장애물 궤적 점선
     (this.map.obstacles || []).forEach((o) => drawObstacleTrack(ctx, o, { themeId }));
 
-    // 기믹 (포탈, 스프링, 코인, 열쇠, 문, 체크포인트, 바람, 방패)
-    (this.map.gimmicks || []).forEach((g) => {
+    // 기믹 (폭발칸 제외) + 인게임 설치 아군 포탑
+    const allGimmicks = [
+      ...(this.map.gimmicks || []).filter((g) => g.type !== 'pulse'),
+      ...this.runtimeAllies
+    ];
+    allGimmicks.forEach((g) => {
       if (g.type === 'door' && this.unlockedDoors) return;
-      drawGimmick(ctx, g, this.time, {
+      const extra = g.type === 'base'
+        ? { ...g, curHp: this.baseHp, maxHp: this.baseMaxHp }
+        : g.type === 'ally'
+          ? { ...g, aim: this.allyAim.get(g.id) ?? -Math.PI / 2 }
+          : g;
+      drawGimmick(ctx, extra, this.time, {
         themeId,
         collected: this.collectedIds.has(g.id),
         active: (g.type === 'checkpoint' && this.activeCheckpointId === g.id)
@@ -829,10 +1126,8 @@ export class GameEngine {
       });
     });
 
-    // 시작점
     if (this.map.start) drawStartFlag(ctx, this.map.start, false, themeId);
 
-    // 연필 흔적
     if (this.trail.length > 1) {
       ctx.save();
       ctx.lineCap = 'round';
@@ -841,15 +1136,11 @@ export class GameEngine {
         const b = this.trail[i];
         ctx.strokeStyle = `rgba(79, 149, 217, ${Math.max(0, a.life) * 0.55})`;
         ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
-        ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
       }
       ctx.restore();
     }
 
-    // 장애물 + 대포
     (this.map.obstacles || []).forEach((o) => {
       const rp = this.followPos.get(o.id) || null;
       let aimAngle = null;
@@ -860,21 +1151,24 @@ export class GameEngine {
       drawObstacle(ctx, o, this.time, { themeId, editorMode: false, runtimePos: rp, aimAngle });
     });
 
-    // 대포 총알
+    // 적 유닛
+    for (const e of this.enemies) drawEnemy(ctx, e, this.time, themeId);
+
+    // 적 총알 & 아군 연필탄
     for (const b of this.bullets) drawBullet(ctx, b, themeId);
+    for (const b of this.heroShots) drawHeroShot(ctx, b);
 
     // 보스
     const winRule = this.map.winRule || 'boss';
-    if (this.map.boss && winRule !== 'survive') {
+    if (this.map.boss && winRule !== 'survive' && winRule !== 'kill') {
       const bp = this._getBossPos();
       const nearBoss = Math.hypot(this.player.x - bp.x, this.player.y - bp.y) < 150;
-      drawBoss(ctx, this.map.boss, this.time, { themeId, highlight: nearBoss, posOverride: bp });
+      const bossDraw = { ...this.map.boss, curHp: this.bossHp };
+      drawBoss(ctx, bossDraw, this.time, { themeId, highlight: nearBoss, posOverride: bp });
     }
 
     // 함께 접속한 친구들
-    for (const peer of this.peers) {
-      drawPeerAvatar(ctx, peer, this.time, themeId);
-    }
+    for (const peer of this.peers) drawPeerAvatar(ctx, peer, this.time, themeId);
 
     // 주인공
     drawPlayer(ctx, this.player.x, this.player.y, this.time, {
@@ -885,7 +1179,6 @@ export class GameEngine {
       themeId
     });
 
-    // 내 말풍선 이모티콘
     if (this.myEmote && Date.now() - this.myEmoteAt < 3800) {
       drawSpeechBubble(ctx, this.player.x, this.player.y, this.myEmote, this.time);
     }

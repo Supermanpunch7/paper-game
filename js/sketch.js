@@ -709,6 +709,117 @@ export function drawGimmick(ctx, g, t, { selected = false, themeId = 'white', co
     ctx.stroke();
     ctx.fillStyle = '#fff';
     ctx.beginPath(); ctx.arc(-3, -4, 2.5, 0, Math.PI * 2); ctx.fill();
+  } else if (g.type === 'spawner') {
+    // 적 소환기 (스타 유즈맵 무한 러쉬 해처리/게이트웨이 느낌)
+    ctx.save();
+    ctx.rotate(-t * 2.2);
+    ctx.fillStyle = '#8b5cf6';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    for (let i = 0; i < 12; i++) {
+      const a = (i * Math.PI) / 6;
+      const rr = i % 2 === 0 ? s * 1.08 : s * 0.78;
+      if (i === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    ctx.fillStyle = '#3b0764';
+    ctx.beginPath(); ctx.arc(0, 0, s * 0.52, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ff5c72';
+    ctx.beginPath(); ctx.arc(0, 0, s * 0.24 + Math.sin(t * 7) * 1.4, 0, Math.PI * 2); ctx.fill();
+    ctx.font = '900 9px sans-serif';
+    ctx.fillStyle = theme.dark ? '#e9d5ff' : '#581c87';
+    ctx.textAlign = 'center';
+    ctx.fillText('소환기', 0, s + 12);
+  } else if (g.type === 'base') {
+    // 아군 기지 / 넥서스 (디펜스 목표)
+    const r = Math.max(20, s);
+    ctx.fillStyle = '#3b9eff';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.5;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, -r);
+    ctx.lineTo(r * 0.92, -r * 0.32);
+    ctx.lineTo(r * 0.72, r * 0.86);
+    ctx.lineTo(-r * 0.72, r * 0.86);
+    ctx.lineTo(-r * 0.92, -r * 0.32);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#e0f2fe';
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.38, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    // 기지 HP 바
+    const maxHp = g.maxHp || 10;
+    const curHp = typeof g.curHp === 'number' ? g.curHp : maxHp;
+    const bw = 40;
+    ctx.fillStyle = '#241e1a';
+    ctx.fillRect(-bw / 2 - 1, -r - 12, bw + 2, 7);
+    ctx.fillStyle = curHp <= maxHp * 0.3 ? '#ef4444' : '#4ade80';
+    ctx.fillRect(-bw / 2, -r - 11, bw * Math.max(0, curHp / maxHp), 5);
+    ctx.font = '900 9.5px sans-serif';
+    ctx.fillStyle = theme.dark ? '#bae6fd' : '#1e40af';
+    ctx.textAlign = 'center';
+    ctx.fillText(`기지 ${curHp}`, 0, r + 13);
+  } else if (g.type === 'ally') {
+    // 아군 포탑 (pair: 0 일반 초록, 1 연사 노랑, 2 산탄 보라, 3 빙결 하늘)
+    const tierCols = ['#6fae2c', '#ffca28', '#a855f7', '#38bdf8'];
+    const col = tierCols[(g.pair || 0) % 4];
+    const r = 15;
+    ctx.fillStyle = col;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.3;
+    ctx.beginPath(); ctx.roundRect(-r, -r, r * 2, r * 2, 6); ctx.fill(); ctx.stroke();
+    ctx.save();
+    ctx.rotate(g.aim || -Math.PI / 2);
+    ctx.fillStyle = '#fffdf7';
+    ctx.beginPath(); ctx.roundRect(0, -4, r + 7, 8, 2.5); ctx.fill(); ctx.stroke();
+    ctx.restore();
+    ctx.fillStyle = '#fffdf7';
+    ctx.beginPath(); ctx.arc(0, 0, 5.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  } else if (g.type === 'pulse') {
+    // 스타 바운드(폭탄피하기) 주기 폭발칸
+    const w = g.w || 58;
+    const h = g.h || 58;
+    const period = Math.max(1.4, 3.6 - (Number(g.speed) || 1.8) * 0.45);
+    const cyc = ((t + (Number(g.phase) || 0)) % period + period) % period;
+    const frac = cyc / period;
+    // 0~0.56 안전, 0.56~0.78 노랑 경고, 0.78~1.0 빨강 폭발!
+    const state = frac >= 0.78 ? 'boom' : frac >= 0.56 ? 'warn' : 'safe';
+    if (state === 'boom') {
+      ctx.fillStyle = 'rgba(230, 59, 45, 0.78)';
+      ctx.strokeStyle = '#8b1e14';
+      ctx.lineWidth = 2.8;
+    } else if (state === 'warn') {
+      ctx.fillStyle = 'rgba(255, 202, 40, 0.55)';
+      ctx.strokeStyle = '#b45309';
+      ctx.lineWidth = 2.2;
+    } else {
+      ctx.fillStyle = theme.dark ? 'rgba(255,255,255,0.08)' : 'rgba(180, 140, 90, 0.14)';
+      ctx.strokeStyle = theme.dark ? 'rgba(255,255,255,0.3)' : 'rgba(92, 67, 51, 0.35)';
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1.6;
+    }
+    ctx.beginPath();
+    ctx.roundRect(-w / 2, -h / 2, w, h, 7);
+    ctx.fill();
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (state === 'boom') {
+      ctx.font = '900 13px sans-serif';
+      ctx.fillStyle = '#fff';
+      ctx.textAlign = 'center';
+      ctx.fillText('펑!', 0, 5);
+    } else if (state === 'warn') {
+      ctx.font = '900 13px sans-serif';
+      ctx.fillStyle = '#78350f';
+      ctx.textAlign = 'center';
+      ctx.fillText('!', 0, 5);
+    }
   }
 
   if (selected) {
@@ -882,7 +993,19 @@ export function drawBoss(ctx, boss, t, { selected = false, highlight = false, th
   ctx.font = '900 10.5px "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
   ctx.fillStyle = theme.dark ? '#ffab8a' : '#a3281d';
   ctx.textAlign = 'center';
-  ctx.fillText('보스', bx, by + r + 15);
+  const maxHp = Number(boss.hp) || 1;
+  const curHp = typeof boss.curHp === 'number' ? boss.curHp : maxHp;
+  if (maxHp > 1) {
+    const bw = Math.max(46, r * 1.9);
+    ctx.fillStyle = '#241e1a';
+    ctx.fillRect(bx - bw / 2 - 1, by - r - 24, bw + 2, 8);
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(bx - bw / 2, by - r - 23, bw * Math.max(0, curHp / maxHp), 6);
+    ctx.fillStyle = theme.dark ? '#ffab8a' : '#a3281d';
+    ctx.fillText(`보스 HP ${Math.ceil(curHp)}`, bx, by + r + 15);
+  } else {
+    ctx.fillText('보스', bx, by + r + 15);
+  }
 
   if (selected) {
     ctx.strokeStyle = '#d83b2d';
@@ -892,6 +1015,53 @@ export function drawBoss(ctx, boss, t, { selected = false, highlight = false, th
     ctx.arc(bx, by, r + 9, 0, Math.PI * 2);
     ctx.stroke();
   }
+  ctx.restore();
+}
+
+// 유즈맵 돌격 적 유닛 (빠른 저글링풍 빨강 / 튼튼한 질럿풍 보라)
+export function drawEnemy(ctx, e, t, themeId = 'white') {
+  const theme = getTheme(themeId);
+  const INK = theme.dark ? '#f5f8f3' : '#241e1a';
+  const r = e.r || 12;
+  const wob = Math.sin(t * 14 + e.x * 0.1) * 0.14;
+  ctx.save();
+  ctx.translate(e.x, e.y);
+  ctx.rotate(wob);
+  ctx.fillStyle = e.slow > 0 ? '#67e8f9' : e.kind === 'tank' ? '#9333ea' : '#ef4444';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.1;
+  ctx.beginPath();
+  ctx.roundRect(-r, -r * 0.85, r * 2, r * 1.7, 6);
+  ctx.fill();
+  ctx.stroke();
+
+  // 작은 뿔 & 성난 눈
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.arc(-r * 0.35, -1, 2.5, 0, Math.PI * 2); ctx.arc(r * 0.35, -1, 2.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#241e1a';
+  ctx.beginPath(); ctx.arc(-r * 0.35, -1, 1.3, 0, Math.PI * 2); ctx.arc(r * 0.35, -1, 1.3, 0, Math.PI * 2); ctx.fill();
+
+  if (e.maxHp > 1 && e.hp < e.maxHp) {
+    const bw = r * 2;
+    ctx.fillStyle = '#241e1a';
+    ctx.fillRect(-bw / 2, -r - 7, bw, 4);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(-bw / 2, -r - 7, bw * Math.max(0, e.hp / e.maxHp), 4);
+  }
+  ctx.restore();
+}
+
+// 아군 영웅/포탑 연필탄
+export function drawHeroShot(ctx, b) {
+  ctx.save();
+  ctx.translate(b.x, b.y);
+  ctx.fillStyle = b.slow ? '#38bdf8' : b.pierce ? '#a855f7' : '#3b82f6';
+  ctx.strokeStyle = '#241e1a';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.arc(0, 0, b.r || 4.8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
   ctx.restore();
 }
 

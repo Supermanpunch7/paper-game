@@ -1,6 +1,8 @@
 // 모바일 풀스크린(390x660) 기본 모험 맵 10개 + 백지 에디터 템플릿
 // 기본 종이는 깨끗한 흰 종이(white), 다양한 종이 색과 물리·기믹(점프 오비, 포탈, 대포, 열쇠/문, 코인, 생존, 우주)까지 체험 가능!
 
+import { UMS_MAPS } from './ums-maps.js?v=2.3';
+
 export function createFourFloorWalls() {
   return [
     { id: 'w1', x: 10, y: 492, w: 286, h: 12, kind: 'solid' },
@@ -20,17 +22,74 @@ export function createBlankEditorMap() {
     mode: 'drag',
     winRule: 'boss',
     surviveSec: 15,
+    killGoal: 15,
+    canShoot: false,
+    buildTower: false,
     createdAt: Date.now(),
     plays: 0,
     start: { x: 54, y: 590 },
-    boss: { x: 326, y: 80, r: 28, pattern: 'none', range: 0, speed: 1.4 },
+    boss: { x: 326, y: 80, r: 28, hp: 1, pattern: 'none', range: 0, speed: 1.4 },
     walls: [],
     obstacles: [],
     gimmicks: []
   };
 }
 
-export const SEED_MAPS = [
+export const FEATURED_MAPS = [
+  {
+    id: 'ojingeo-01',
+    title: '오징어 땅콩 만세통 돌격',
+    author: '오징어땅콩 공식',
+    diff: '인기 1위',
+    featured: true,
+    externalUrl: 'https://ojingeo-ttangkong.vercel.app',
+    seed: true,
+    paper: 'cream',
+    mode: 'drag',
+    winRule: 'boss',
+    plays: 777,
+    createdAt: 1735700000000,
+    start: { x: 54, y: 602 },
+    boss: { x: 195, y: 74, r: 28, hp: 1, pattern: 'h', range: 46, speed: 1.5 },
+    walls: [
+      // 아래쪽 문 (바깥마당 -> 오징어 몸통 입구)
+      { id: 'sq-b1', x: 38, y: 540, w: 120, h: 12, kind: 'solid' },
+      { id: 'sq-b2', x: 232, y: 540, w: 120, h: 12, kind: 'solid' },
+      // 오징어 몸통 양옆 분필선
+      { id: 'sq-l', x: 38, y: 274, w: 12, h: 278, kind: 'solid' },
+      { id: 'sq-r', x: 340, y: 274, w: 12, h: 278, kind: 'solid' },
+      // 오징어 골목 (좁은 목)
+      { id: 'sq-n1', x: 38, y: 268, w: 124, h: 12, kind: 'solid' },
+      { id: 'sq-n2', x: 228, y: 268, w: 124, h: 12, kind: 'solid' },
+      { id: 'sq-nc1', x: 150, y: 212, w: 12, h: 68, kind: 'solid' },
+      { id: 'sq-nc2', x: 228, y: 212, w: 12, h: 68, kind: 'solid' },
+      // 오징어 머리 삼각형 울타리
+      { id: 'sq-h1', x: 54, y: 204, w: 108, h: 12, kind: 'solid' },
+      { id: 'sq-h2', x: 228, y: 204, w: 108, h: 12, kind: 'solid' },
+      { id: 'sq-h3', x: 64, y: 128, w: 56, h: 12, kind: 'bounce' },
+      { id: 'sq-h4', x: 270, y: 128, w: 56, h: 12, kind: 'bounce' }
+    ],
+    obstacles: [
+      // 오징어 몸통 수비수들
+      { id: 'sq-o1', type: 'mover', x: 195, y: 472, size: 17, pattern: 'h', range: 96, speed: 1.9, phase: 0, dir: 0 },
+      { id: 'sq-o2', type: 'bomb', x: 195, y: 392, size: 17, pattern: 'rot', range: 52, speed: 2.0, phase: 0.4, dir: 0 },
+      { id: 'sq-o3', type: 'mover', x: 195, y: 318, size: 16, pattern: 'h', range: 92, speed: -2.2, phase: 1.1, dir: 0 },
+      // 오징어 머리 만세통 최종 수비수
+      { id: 'sq-o4', type: 'spike', x: 195, y: 134, size: 15, pattern: 'h', range: 58, speed: 2.3, phase: 0, dir: 0 }
+    ],
+    gimmicks: [
+      // 오징어 몸통 안 딱지(코인) + 바람(밀어내기)
+      { id: 'sq-g1', type: 'boost', x: 195, y: 508, dir: 0, size: 17 },
+      { id: 'sq-g2', type: 'coin', x: 90, y: 432, size: 15 },
+      { id: 'sq-g3', type: 'coin', x: 300, y: 356, size: 15 },
+      // 오징어 골목 통과 보상: 빨간 망토 방패 + 세이브 깃발
+      { id: 'sq-g4', type: 'shield', x: 195, y: 184, size: 17 },
+      { id: 'sq-g5', type: 'checkpoint', x: 118, y: 174, size: 16 }
+    ]
+  }
+];
+
+export const CLASSIC_MAPS = [
   {
     id: 'seed-01',
     title: '1교시 흰종이 몸풀기',
@@ -334,3 +393,5 @@ export const SEED_MAPS = [
     ]
   }
 ];
+
+export const SEED_MAPS = [...FEATURED_MAPS, ...UMS_MAPS, ...CLASSIC_MAPS];

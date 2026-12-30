@@ -6,17 +6,17 @@
   <title>종이게임 — 내 손으로 만드는 종이 게임 스튜디오</title>
   <meta name="description" content="흰 종이 위에 연필로 그린 듯한 나만의 게임을 만들고 링크로 친구에게 바로 공유해 보세요! 점프 오비·미로·탄막 생존·AI 자동 배치 지원." />
   <meta name="theme-color" content="#3b2414" />
-  <link rel="icon" href="./icon-192.png?v=2.2" type="image/png" sizes="192x192" />
-  <link rel="apple-touch-icon" href="./icon-192.png?v=2.2" sizes="192x192" />
-  <link rel="manifest" href="./manifest.webmanifest?v=2.2" />
+  <link rel="icon" href="./icon-192.png?v=2.3" type="image/png" sizes="192x192" />
+  <link rel="apple-touch-icon" href="./icon-192.png?v=2.3" sizes="192x192" />
+  <link rel="manifest" href="./manifest.webmanifest?v=2.3" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <link rel="stylesheet" href="./style.css?v=2.2" />
+  <link rel="stylesheet" href="./style.css?v=2.3" />
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('./sw.js?v=2.2').catch(function () {});
+        navigator.serviceWorker.register('./sw.js?v=2.3').catch(function () {});
       });
     }
   </script>
@@ -195,6 +195,33 @@
           <path d="M15 27a3 3 0 0 0 6 0" fill="none"/>
         </g>
       </symbol>
+      <symbol id="ic-spawner" viewBox="0 0 36 36">
+        <g stroke="#241e1a" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">
+          <circle cx="18" cy="18" r="13" fill="#c084fc"/>
+          <circle cx="18" cy="18" r="7" fill="#581c87"/>
+          <path d="M18 5v6M18 25v6M5 18h6M25 18h6" stroke="#fde047" stroke-width="2.2"/>
+        </g>
+      </symbol>
+      <symbol id="ic-base" viewBox="0 0 36 36">
+        <g stroke="#241e1a" stroke-width="2.4" stroke-linejoin="round">
+          <path d="M7 29V15h5v-5h4v5h4v-5h4v5h5v14Z" fill="#60a5fa"/>
+          <path d="M15 29v-7h6v7" fill="#fffdf7"/>
+        </g>
+      </symbol>
+      <symbol id="ic-ally" viewBox="0 0 36 36">
+        <g stroke="#241e1a" stroke-width="2.4" stroke-linejoin="round">
+          <circle cx="18" cy="20" r="10" fill="#6fae2c"/>
+          <rect x="14" y="6" width="8" height="12" rx="3" fill="#ffca28"/>
+          <circle cx="18" cy="21" r="3.5" fill="#fffdf7"/>
+        </g>
+      </symbol>
+      <symbol id="ic-pulse" viewBox="0 0 36 36">
+        <g stroke="#241e1a" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">
+          <rect x="5" y="5" width="26" height="26" rx="5" fill="#fde047" stroke-dasharray="4 3"/>
+          <path d="M18 11v9" stroke="#d83b2d" stroke-width="3.2"/>
+          <circle cx="18" cy="25" r="2" fill="#d83b2d" stroke="none"/>
+        </g>
+      </symbol>
     </defs>
   </svg>
 
@@ -204,10 +231,10 @@
       <section id="view-list" class="view active" aria-label="종이게임 맵 목록">
         <header class="list-header wood-bar">
           <div class="brand-wrap">
-            <img src="./icon-192.png?v=2.2" alt="종이게임" class="brand-badge" style="padding:0;object-fit:cover;" />
+            <img src="./icon-192.png?v=2.3" alt="종이게임" class="brand-badge" style="padding:0;object-fit:cover;" />
             <div class="brand-text">
               <h1>종이게임</h1>
-              <p>손그림 게임 스튜디오</p>
+              <p>손그림 스튜디오</p>
             </div>
           </div>
           <div class="header-actions">
@@ -229,10 +256,11 @@
         <div class="filter-bar">
           <div class="tabs" role="tablist">
             <button class="tab active" data-sort="popular" role="tab" aria-selected="true" type="button">인기순</button>
+            <button class="tab" data-sort="ums" role="tab" aria-selected="false" type="button">유즈맵</button>
             <button class="tab" data-sort="recent" role="tab" aria-selected="false" type="button">최신순</button>
             <button class="tab" data-sort="mine" role="tab" aria-selected="false" type="button">내 맵</button>
           </div>
-          <span id="map-count-pill" class="count-pill">10개</span>
+          <span id="map-count-pill" class="count-pill">21개</span>
         </div>
 
         <div id="map-grid" class="map-grid" aria-live="polite"></div>
@@ -277,6 +305,13 @@
           </div>
         </div>
 
+        <!-- 유즈맵 전용 골드 랜덤 포탑 소환 / 영웅 강화 바 -->
+        <div id="ums-bar" class="ums-bar hidden" aria-label="유즈맵 타워·강화">
+          <span id="ums-gold-pill" class="ums-gold">★ 15G</span>
+          <button id="btn-ums-tower" class="ums-btn" type="button">랜덤 포탑 (10G)</button>
+          <button id="btn-ums-upgrade" class="ums-btn leaf" type="button">영웅 강화 Lv.1 (12G)</button>
+        </div>
+
         <!-- 원터치 손그림 이모티콘 바 (텍스트 채팅 없음) -->
         <div id="emote-bar" class="emote-bar" aria-label="이모티콘 보내기">
           <button type="button" class="emote-btn" data-emote="hi">안녕!</button>
@@ -299,6 +334,7 @@
         <footer class="play-footer">
           <div class="footer-note" id="play-footer-note">가시·폭탄에 닿으면 시작점으로!</div>
           <div class="footer-actions">
+            <button id="btn-play-external" class="mini-pill yellow hidden" type="button">오징어땅콩 본편 ↗</button>
             <button id="btn-sound-play" class="mini-pill" type="button">소리 ON</button>
             <button id="btn-play-return-edit" class="mini-pill yellow hidden" type="button">편집으로 돌아가기</button>
           </div>
@@ -411,6 +447,7 @@
                 <button type="button" id="prop-size-inc">+</button>
               </div>
             </div>
+            <button type="button" id="prop-boss-hp" class="mini-btn hidden">보스 HP: 1</button>
             <button type="button" id="prop-rotate" class="mini-btn hidden">방향/짝</button>
             <button type="button" id="prop-dup" class="mini-btn">복제</button>
             <button type="button" id="prop-del" class="mini-btn coral">삭제</button>
@@ -418,12 +455,13 @@
           </div>
         </div>
 
-        <!-- 하단 카테고리 도구 독 (기본 / 위험 / 기믹) -->
+        <!-- 하단 카테고리 도구 독 (기본 / 위험 / 기믹 / 유즈맵) -->
         <div class="dock-shell">
           <div class="dock-cats" role="tablist">
             <button type="button" class="dock-cat active" data-cat="basic">기본</button>
             <button type="button" class="dock-cat" data-cat="hazard">위험·대포</button>
-            <button type="button" class="dock-cat" data-cat="gimmick">기믹·아이템</button>
+            <button type="button" class="dock-cat" data-cat="gimmick">기믹</button>
+            <button type="button" class="dock-cat" data-cat="ums">유즈맵</button>
           </div>
           <nav class="tool-dock" data-cat-panel="basic" aria-label="기본 도구">
             <button type="button" class="tool-btn active" data-tool="select"><svg><use href="#ic-hand"/></svg><span>선택</span></button>
@@ -448,6 +486,13 @@
             <button type="button" class="tool-btn" data-tool="checkpoint"><svg><use href="#ic-check"/></svg><span>세이브</span></button>
             <button type="button" class="tool-btn" data-tool="boost"><svg><use href="#ic-boost"/></svg><span>바람</span></button>
             <button type="button" class="tool-btn" data-tool="shield"><svg><use href="#ic-shield"/></svg><span>방패</span></button>
+          </nav>
+          <nav class="tool-dock hidden" data-cat-panel="ums" aria-label="스타 유즈맵 도구">
+            <button type="button" class="tool-btn" data-tool="spawner"><svg><use href="#ic-spawner"/></svg><span>소환기</span></button>
+            <button type="button" class="tool-btn" data-tool="base"><svg><use href="#ic-base"/></svg><span>아군기지</span></button>
+            <button type="button" class="tool-btn" data-tool="ally"><svg><use href="#ic-ally"/></svg><span>아군포탑</span></button>
+            <button type="button" class="tool-btn" data-tool="pulse"><svg><use href="#ic-pulse"/></svg><span>폭발칸</span></button>
+            <button type="button" class="tool-btn" data-tool="select"><svg><use href="#ic-hand"/></svg><span>선택</span></button>
           </nav>
         </div>
       </section>
@@ -479,9 +524,10 @@
           <div class="rule-section">
             <label>클리어 조건</label>
             <div class="seg-group full" id="rule-win">
-              <button type="button" data-val="boss">보스 터치</button>
-              <button type="button" data-val="coins">코인 모으기</button>
-              <button type="button" data-val="survive">시간 버티기</button>
+              <button type="button" data-val="boss">보스</button>
+              <button type="button" data-val="coins">코인</button>
+              <button type="button" data-val="survive">버티기</button>
+              <button type="button" data-val="kill">처치</button>
             </div>
           </div>
           <div class="rule-section hidden" id="rule-survive-wrap">
@@ -491,6 +537,22 @@
               <button type="button" data-val="15">15초</button>
               <button type="button" data-val="20">20초</button>
               <button type="button" data-val="30">30초</button>
+            </div>
+          </div>
+          <div class="rule-section hidden" id="rule-kill-wrap">
+            <label>목표 처치 수 (마리)</label>
+            <div class="seg-group full" id="rule-kill-goal">
+              <button type="button" data-val="10">10마리</button>
+              <button type="button" data-val="15">15마리</button>
+              <button type="button" data-val="20">20마리</button>
+              <button type="button" data-val="30">30마리</button>
+            </div>
+          </div>
+          <div class="rule-section">
+            <label>스타 유즈맵 전투 옵션</label>
+            <div class="rule-toggles">
+              <button id="btn-rule-shoot" class="rule-toggle" type="button">영웅 자동사격: OFF</button>
+              <button id="btn-rule-tower" class="rule-toggle" type="button">랜덤타워·강화: OFF</button>
             </div>
           </div>
           <div class="rule-section">
@@ -511,19 +573,20 @@
         <div class="modal-card paper-card">
           <div class="clear-ribbon">AI 맵 설계사</div>
           <h2 id="ai-heading">AI 자동 배치</h2>
-          <p class="modal-sub">원하는 게임 분위기를 적거나 프리셋을 눌러보세요!</p>
+          <p class="modal-sub">원하는 게임 분위기를 적거나 스타 유즈맵 프리셋을 눌러보세요!</p>
 
           <div class="field-wrap">
-            <input id="ai-prompt-input" type="text" maxlength="60" placeholder="예: 칠판에 대포랑 포탈 잔뜩, 어려운 점프 오비" />
+            <input id="ai-prompt-input" type="text" maxlength="60" placeholder="예: 무한 러쉬 입구막기 디펜스, 바운드 폭탄피하기" />
           </div>
 
           <div class="ai-chips">
-            <button type="button" class="ai-chip" data-prompt="포탈이랑 회전 장애물 있는 4층 모험">4층 포탈 모험</button>
+            <button type="button" class="ai-chip" data-prompt="무한 러쉬 입구막기 디펜스">무한 러쉬 디펜스</button>
+            <button type="button" class="ai-chip" data-prompt="바운드 폭탄피하기 리듬 타이밍">바운드 폭탄피하기</button>
+            <button type="button" class="ai-chip" data-prompt="보스 레이드 영웅 키우기 대격전">보스 레이드 영웅전</button>
+            <button type="button" class="ai-chip" data-prompt="마린 컨트롤 카이팅 적 처치">마린 카이팅</button>
+            <button type="button" class="ai-chip" data-prompt="칠판 좀비 서바이벌 20초">좀비 서바이벌</button>
             <button type="button" class="ai-chip" data-prompt="하늘 색종이 스프링 점프 오비 타워">하늘 점프 오비</button>
-            <button type="button" class="ai-chip" data-prompt="칠판에 대포 폭격 15초 탄막 생존">15초 대포 생존</button>
             <button type="button" class="ai-chip" data-prompt="황금열쇠 잠긴문 방탈출 미로">열쇠 방탈출</button>
-            <button type="button" class="ai-chip" data-prompt="모눈종이 별코인 모으기 아케이드">별코인 모으기</button>
-            <button type="button" class="ai-chip" data-prompt="칠판 우주 무중력 튕기는 포탈 탈출">우주 무중력</button>
           </div>
 
           <div class="modal-btns">
@@ -674,7 +737,7 @@
 
       <!-- 상단 인앱 알림바 -->
       <button id="notif-bar" class="notif-bar hidden" type="button" aria-live="polite">
-        <img src="./icon-192.png?v=2.2" alt="" class="notif-bar-icon" />
+        <img src="./icon-192.png?v=2.3" alt="" class="notif-bar-icon" />
         <div class="notif-bar-body">
           <strong id="notif-bar-title">종이게임</strong>
           <span id="notif-bar-msg">새 알림이 도착했어요</span>
@@ -686,6 +749,6 @@
     </div>
   </main>
 
-  <script type="module" src="./js/app.js?v=2.2"></script>
+  <script type="module" src="./js/app.js?v=2.3"></script>
 </body>
 </html>
