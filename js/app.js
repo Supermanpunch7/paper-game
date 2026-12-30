@@ -1,16 +1,21 @@
-// 종이게임 메인 앱 컨트롤러 (맵 목록 / 플레이 / 에디터 / 공유 링크)
+// 종이게임 스튜디오 메인 컨트롤러 (맵 목록 / 플레이 / 스튜디오 에디터 / 종이색 / 규칙 / AI 자동 배치 / 공유)
 
-import { createBlankEditorMap } from './maps-seed.js?v=1.2';
-import { renderThumbnail } from './sketch.js?v=1.2';
-import { GameEngine } from './engine.js?v=1.2';
-import { MapEditor } from './editor.js?v=1.2';
-import { sfx } from './sfx.js';
+import { createBlankEditorMap } from './maps-seed.js?v=2.0';
+import { renderThumbnail, PAPER_THEMES, getTheme } from './sketch.js?v=2.0';
+import { GameEngine } from './engine.js?v=2.0';
+import { MapEditor } from './editor.js?v=2.0';
+import { generateAiMap, aiAutoPopulate } from './ai-builder.js?v=2.0';
+import { RoomClient } from './multi.js?v=2.0';
+import { sfx } from './sfx.js?v=2.0';
 import {
-  fetchAllMaps, loadMapFromUrl, publishMap, recordPlay,
+  fetchAllMaps, loadMapFromUrl, publishMap, recordPlay, sanitizeMap,
   buildShareUrl, getMyMapIds, getSavedAuthor, setSavedAuthor
-} from './store.js?v=1.2';
+} from './store.js?v=2.0';
 
 const $ = (id) => document.getElementById(id);
+
+const MODE_LABEL = { drag: '끌기', jump: '점프', space: '우주' };
+const RULE_LABEL = { boss: '보스', coins: '코인', survive: '생존' };
 
 const state = {
   view: 'list',
@@ -20,7 +25,8 @@ const state = {
   testingFromEditor: false,
   editorDraft: null,
   lastSharedMap: null,
-  lastShareUrl: ''
+  lastShareUrl: '',
+  roomStatus: { active: false, code: '', count: 1, online: false, peers: [] }
 };
 
 let toastTimer = 0;
@@ -39,7 +45,7 @@ function showPlayBanner(msg) {
   el.textContent = msg;
   el.classList.remove('hidden');
   clearTimeout(bannerTimer);
-  bannerTimer = setTimeout(() => el.classList.add('hidden'), 750);
+  bannerTimer = setTimeout(() => el.classList.add('hidden'), 850);
 }
 
 function syncSoundUi() {
@@ -47,6 +53,11 @@ function syncSoundUi() {
   const useEl = $('btn-sound-list').querySelector('use');
   if (useEl) useEl.setAttribute('href', muted ? '#ic-mute' : '#ic-sound');
   $('btn-sound-play').textContent = muted ? '소리 OFF' : '소리 ON';
+}
+
+function applyStagePaperBg(areaEl, themeId) {
+  const theme = getTheme(themeId || 'white');
+  areaEl.style.setProperty('--stage-bg', theme.bg2);
 }
 
 function switchView(next) {
@@ -59,31 +70,107 @@ function switchView(next) {
     engine.start();
   } else if (next === 'editor') {
     engine.stop();
+    room.leave();
     editor.start();
   } else {
     engine.stop();
+    room.leave();
     editor.stop();
   }
 }
 
-// ================= 플레이 엔진 초기화 =================
+// ================= 멀티플레이 방 & 이모티콘 =================
+const room = new RoomClient({
+  onPeers: (peers) => engine.setPeers(peers),
+  onPeerEmote: () => sfx.tap(),
+  onStatus: (st) => {
+    state.roomStatus = st;
+    syncRoomUi();
+  }
+});
+
+function buildInviteUrl(code, map) {
+  const baseUrl = buildShareUrl(map, { forceCompact: !room.persistent });
+  const sep = baseUrl.includes('?') ? '&' : '?';
+  return `${baseUrl}${sep}r=${encodeURIComponent(code)}`;
+}
+
+function syncRoomUi() {
+  const st = state.roomStatus;
+  const btn = $('btn-play-invite');
+  if (st.active && st.code) {
+    btn.textContent = `${st.code} · ${st.count}명`;
+    btn.classList.add('in-room');
+  } else {
+    btn.textContent = '초대';
+    btn.classList.remove('in-room');
+  }
+
+  if (!$('modal-invite').classList.contains('hidden')) {
+    $('invite-room-code').textContent = st.code || '----';
+    if (st.code && state.currentMap) {
+      $('invite-url-input').value = buildInviteUrl(st.code, state.currentMap);
+    }
+    $('invite-mode-note').textContent = st.online
+      ? '실시간 방이 열려 있어요! 친구가 링크를 열면 바로 같은 종이에 나타납니다.'
+      : '초대 링크를 열면 친구가 바로 이 맵을 플레이해요 (여러 기기 실시간 동시 접속은 Vercel 서버 연동 시 활성화).';
+
+    const listEl = $('invite-peer-list');
+    listEl.innerHTML = '';
+    const meChip = document.createElement('span');
+    meChip.className = 'peer-chip';
+    meChip.innerHTML = `<i class="peer-dot" style="background:${room.color}"></i>${room.name} (나)`;
+    listEl.appendChild(meChip);
+    for (const p of st.peers || []) {
+      const ch = document.createElement('span');
+      ch.className = 'peer-chip';
+      ch.innerHTML = `<i class="peer-dot" style="background:${p.color || '#ff7a45'}"></i>${p.name || '친구'}`;
+      listEl.appendChild(ch);
+    }
+  }
+}
+
+// ================= 플레이 엔진 =================
 const engine = new GameEngine($('play-canvas'), {
-  onHud: ({ tries, elapsedMs, started }) => {
+  onHud: ({ tries, elapsedMs, started, coinsGot, coinsTotal, hasShield, winRule, surviveLeft }) => {
+    const ps = engine.getPlayerState();
+    room.updateMyState(ps.x, ps.y, ps.cleared);
+
     $('play-tries').textContent = String(tries);
-    $('play-time').textContent = `${(elapsedMs / 1000).toFixed(1)}초`;
+    $('play-time').textContent = winRule === 'survive'
+      ? `남은 ${surviveLeft.toFixed(1)}초`
+      : `${(elapsedMs / 1000).toFixed(1)}초`;
     $('play-hint').classList.toggle('fade', started);
+
+    const extra = $('play-extra');
+    const bits = [];
+    if (coinsTotal > 0) bits.push(`★ ${coinsGot}/${coinsTotal}`);
+    if (hasShield) bits.push('방패');
+    if (bits.length) {
+      extra.textContent = bits.join(' · ');
+      extra.classList.remove('hidden');
+    } else {
+      extra.classList.add('hidden');
+    }
   },
   onHit: (type) => {
     showPlayBanner(type === 'bomb' ? '펑! 폭탄이다!' : type === 'mover' ? '앗! 톱니에 걸렸다!' : '아야! 가시다!');
   },
+  onBanner: (msg) => showPlayBanner(msg),
   onClear: ({ elapsedMs, tries }) => {
+    engine.setMyEmote('win');
+    room.sendEmote('win');
     if (state.testingFromEditor) {
       showPlayBanner('테스트 클리어!');
-      setTimeout(() => {
-        showToast(`테스트 클리어! (${(elapsedMs / 1000).toFixed(1)}초)`);
-      }, 250);
+      setTimeout(() => showToast(`테스트 클리어! (${(elapsedMs / 1000).toFixed(1)}초)`), 220);
       return;
     }
+    const winRule = (state.currentMap && state.currentMap.winRule) || 'boss';
+    $('clear-ribbon-txt').textContent = winRule === 'survive'
+      ? '생존 성공!'
+      : winRule === 'coins'
+        ? '모든 코인 수집!'
+        : '보스 격파!';
     $('clear-map-name').textContent = state.currentMap ? state.currentMap.title : '';
     $('clear-time').textContent = `${(elapsedMs / 1000).toFixed(1)}초`;
     $('clear-tries').textContent = `${tries}회`;
@@ -91,15 +178,21 @@ const engine = new GameEngine($('play-canvas'), {
   }
 });
 
-// ================= 맵 에디터 초기화 =================
+// ================= 스튜디오 에디터 =================
 const editor = new MapEditor($('ed-canvas'), {
-  onTip: (txt) => {
-    $('ed-tip').textContent = txt;
-  },
-  onSelectChange: (sel) => {
-    renderPropsBar(sel);
-  }
+  onTip: (txt) => { $('ed-tip').textContent = txt; },
+  onSelectChange: (sel) => renderPropsBar(sel),
+  onUndoChange: (canUndo) => { $('btn-ed-undo').disabled = !canUndo; }
 });
+
+function syncStudioMetaUi() {
+  const m = editor.map;
+  if (!m) return;
+  const theme = getTheme(m.paper || 'white');
+  $('paper-dot').style.background = theme.swatch;
+  applyStagePaperBg($('ed-stage-area'), m.paper || 'white');
+  $('rule-badge').textContent = `${MODE_LABEL[m.mode || 'drag']}·${RULE_LABEL[m.winRule || 'boss']}`;
+}
 
 function renderPropsBar(sel) {
   const bar = $('ed-props');
@@ -109,64 +202,75 @@ function renderPropsBar(sel) {
   }
   bar.classList.remove('hidden');
 
-  if (sel.kind === 'obs') {
-    const o = sel.item;
-    $('prop-pattern-row').classList.remove('hidden');
-    $('prop-motion-row').classList.toggle('hidden', (o.pattern || 'none') === 'none');
+  const hideAll = () => {
+    $('prop-pattern-row').classList.add('hidden');
+    $('prop-motion-row').classList.add('hidden');
     $('prop-wall-row').classList.add('hidden');
-    $('prop-boss-row').classList.add('hidden');
-    $('prop-rotate').classList.toggle('hidden', o.type !== 'spike');
+    $('prop-wall-dim-row').classList.add('hidden');
+    $('prop-size-wrap').classList.add('hidden');
+    $('prop-rotate').classList.add('hidden');
     $('prop-dup').classList.remove('hidden');
     $('prop-del').classList.remove('hidden');
+  };
+  hideAll();
+
+  if (sel.kind === 'obs' || sel.kind === 'boss') {
+    const o = sel.item;
+    $('prop-pattern-row').classList.remove('hidden');
+    const pat = o.pattern || 'none';
+    $('prop-motion-row').classList.toggle('hidden', pat === 'none');
+    $('prop-size-wrap').classList.remove('hidden');
+    $('prop-size-val').textContent = String(Math.round(sel.kind === 'boss' ? (o.r || 28) : (o.size || 17)));
+
+    if (sel.kind === 'obs' && (o.type === 'spike' || o.type === 'turret')) {
+      $('prop-rotate').textContent = '방향 돌리기';
+      $('prop-rotate').classList.remove('hidden');
+    }
+    if (sel.kind === 'boss') {
+      $('prop-dup').classList.add('hidden');
+      $('prop-del').classList.add('hidden');
+    }
 
     $('prop-pattern').querySelectorAll('button').forEach((b) => {
-      b.classList.toggle('active', b.dataset.val === (o.pattern || 'none'));
+      b.classList.toggle('active', b.dataset.val === pat);
     });
-
     const spd = Math.abs(Number(o.speed) || 1.8);
     const spdKey = spd < 1.4 ? '1.0' : spd < 2.4 ? '1.8' : spd < 3.6 ? '2.9' : '4.4';
     $('prop-speed').querySelectorAll('button').forEach((b) => {
       b.classList.toggle('active', b.dataset.val === spdKey);
     });
-    $('prop-size-val').textContent = String(Math.round(o.size || 17));
     $('prop-range-val').textContent = String(Math.round(o.range || 0));
   } else if (sel.kind === 'wall') {
     const w = sel.item;
-    $('prop-pattern-row').classList.add('hidden');
-    $('prop-motion-row').classList.add('hidden');
     $('prop-wall-row').classList.remove('hidden');
-    $('prop-boss-row').classList.add('hidden');
-    $('prop-rotate').classList.add('hidden');
-    $('prop-dup').classList.remove('hidden');
-    $('prop-del').classList.remove('hidden');
+    $('prop-wall-dim-row').classList.remove('hidden');
+    $('prop-wall-kind').querySelectorAll('button').forEach((b) => {
+      b.classList.toggle('active', b.dataset.val === (w.kind || 'solid'));
+    });
+    $('prop-wall-move').querySelectorAll('button').forEach((b) => {
+      b.classList.toggle('active', b.dataset.val === (w.pattern || 'none'));
+    });
     $('prop-w-val').textContent = String(Math.round(w.w));
     $('prop-h-val').textContent = String(Math.round(w.h));
-  } else if (sel.kind === 'boss') {
-    const b = sel.item;
-    $('prop-pattern-row').classList.add('hidden');
-    $('prop-motion-row').classList.add('hidden');
-    $('prop-wall-row').classList.add('hidden');
-    $('prop-boss-row').classList.remove('hidden');
-    $('prop-rotate').classList.add('hidden');
-    $('prop-dup').classList.add('hidden');
-    $('prop-del').classList.add('hidden');
-    $('prop-boss-val').textContent = String(Math.round(b.r || 28));
+  } else if (sel.kind === 'gimmick') {
+    const g = sel.item;
+    if (g.type === 'portal') {
+      $('prop-rotate').textContent = `포탈 짝 (${['A', 'B', 'C'][(g.pair || 0) % 3]})`;
+      $('prop-rotate').classList.remove('hidden');
+    } else if (g.type === 'boost' || g.type === 'door') {
+      $('prop-rotate').textContent = '방향 돌리기';
+      $('prop-rotate').classList.remove('hidden');
+    }
   }
 }
 
-// ================= 맵 목록 렌더링 =================
+// ================= 맵 목록 =================
 function getFilteredMaps() {
   const myIds = getMyMapIds();
   let list = [...state.maps];
-  if (state.sort === 'mine') {
-    list = list.filter((m) => myIds.has(m.id));
-  }
-  if (state.sort === 'recent') {
-    list.sort((a, b) => (b.createdAt - a.createdAt) || (b.plays - a.plays));
-  } else {
-    // 기본: 인기순 (많이 플레이된 맵이 위!)
-    list.sort((a, b) => (b.plays - a.plays) || (b.createdAt - a.createdAt));
-  }
+  if (state.sort === 'mine') list = list.filter((m) => myIds.has(m.id));
+  if (state.sort === 'recent') list.sort((a, b) => (b.createdAt - a.createdAt) || (b.plays - a.plays));
+  else list.sort((a, b) => (b.plays - a.plays) || (b.createdAt - a.createdAt));
   return list;
 }
 
@@ -214,7 +318,7 @@ function renderMapList() {
 
     const diff = document.createElement('span');
     diff.className = 'card-diff';
-    diff.textContent = map.diff || '모험';
+    diff.textContent = map.diff || MODE_LABEL[map.mode || 'drag'];
     thumbWrap.appendChild(diff);
 
     const title = document.createElement('div');
@@ -240,7 +344,7 @@ function renderMapList() {
   });
 }
 
-// ================= 플레이 열기 =================
+// ================= 플레이 화면 =================
 async function openPlay(map, { fromEditor = false } = {}) {
   state.currentMap = map;
   state.testingFromEditor = fromEditor;
@@ -249,6 +353,29 @@ async function openPlay(map, { fromEditor = false } = {}) {
   $('play-title').textContent = fromEditor ? `[테스트] ${map.title}` : map.title;
   $('play-author').textContent = fromEditor ? '편집 중' : (map.author || '기본 맵');
   $('play-hint').classList.remove('fade');
+
+  const mode = map.mode || 'drag';
+  const winRule = map.winRule || 'boss';
+  $('jump-pad').classList.toggle('hidden', mode !== 'jump');
+
+  if (mode === 'jump') {
+    $('play-hint').textContent = '아래 ◀ ▶ 점프 버튼으로 발판을 밟아 올라가세요!';
+    $('play-footer-note').textContent = '점프 오비 모드 · 세이브 깃발에서 부활!';
+  } else if (mode === 'space') {
+    $('play-hint').textContent = '밀어내면 관성으로 미끄러져요!';
+    $('play-footer-note').textContent = '우주 무중력 모드 · 벽에 튕기며 탈출!';
+  } else if (winRule === 'survive') {
+    $('play-hint').textContent = `${map.surviveSec || 15}초 동안 피해서 버티세요!`;
+    $('play-footer-note').textContent = '생존 모드 · 방패를 먹으면 1번 막아줘요!';
+  } else if (winRule === 'coins') {
+    $('play-hint').textContent = '종이 위 모든 별 코인을 모으세요!';
+    $('play-footer-note').textContent = '코인 수집 모드 · 가시·폭탄 조심!';
+  } else {
+    $('play-hint').textContent = '손가락으로 끌어서 보스까지!';
+    $('play-footer-note').textContent = '가시·폭탄에 닿으면 시작점으로!';
+  }
+
+  applyStagePaperBg($('play-stage-area'), map.paper || 'white');
   $('btn-play-return-edit').classList.toggle('hidden', !fromEditor);
 
   const isMine = !fromEditor && !map.seed && getMyMapIds().has(map.id);
@@ -259,7 +386,6 @@ async function openPlay(map, { fromEditor = false } = {}) {
   switchView('play');
 
   if (!fromEditor && map.id) {
-    // URL 갱신(공유 친화적) & 플레이 수 +1
     map.plays = (map.plays || 0) + 1;
     recordPlay(map.id).catch(() => {});
   }
@@ -269,10 +395,21 @@ async function openPlay(map, { fromEditor = false } = {}) {
 function openEditor(existingMap) {
   const draft = existingMap ? JSON.parse(JSON.stringify(existingMap)) : createBlankEditorMap();
   state.editorDraft = draft;
-  $('ed-title').value = draft.title || '내 종이 모험';
+  $('ed-title').value = draft.title || '내 종이 게임';
   editor.load(draft);
-  selectTool('select');
+  syncStudioMetaUi();
+  selectDockCat('basic');
+  selectTool('wall');
   switchView('editor');
+}
+
+function selectDockCat(cat) {
+  document.querySelectorAll('.dock-cat').forEach((b) => {
+    b.classList.toggle('active', b.dataset.cat === cat);
+  });
+  document.querySelectorAll('[data-cat-panel]').forEach((p) => {
+    p.classList.toggle('hidden', p.dataset.catPanel !== cat);
+  });
 }
 
 function selectTool(tool) {
@@ -282,7 +419,40 @@ function selectTool(tool) {
   });
 }
 
-// ================= 공유 모달 =================
+// ================= 종이색 / 규칙 / AI / 공유 모달 =================
+function renderPaperSwatches() {
+  const grid = $('paper-grid');
+  const cur = (editor.map && editor.map.paper) || 'white';
+  grid.innerHTML = '';
+  Object.values(PAPER_THEMES).forEach((t) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'swatch-btn' + (t.id === cur ? ' active' : '');
+    btn.dataset.paperId = t.id;
+    btn.innerHTML = `<span class="swatch-preview" style="background:${t.swatch}"></span><span>${t.name}</span>`;
+    btn.addEventListener('click', () => {
+      editor.setPaper(t.id);
+      syncStudioMetaUi();
+      $('modal-paper').classList.add('hidden');
+      showToast(`종이를 "${t.name}"(으)로 바꿨어요!`);
+    });
+    grid.appendChild(btn);
+  });
+}
+
+function openRulesModal() {
+  const m = editor.map;
+  if (!m) return;
+  const mode = m.mode || 'drag';
+  const winRule = m.winRule || 'boss';
+  const sec = String(m.surviveSec || 15);
+  $('rule-mode').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.val === mode));
+  $('rule-win').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.val === winRule));
+  $('rule-survive-wrap').classList.toggle('hidden', winRule !== 'survive');
+  $('rule-survive-sec').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.val === sec));
+  $('modal-rules').classList.remove('hidden');
+}
+
 function openShareModalForExisting(map) {
   const url = buildShareUrl(map);
   state.lastSharedMap = map;
@@ -298,7 +468,7 @@ function openShareModalForExisting(map) {
 }
 
 function openPublishModalFromEditor() {
-  const title = $('ed-title').value.trim() || '내 종이 모험';
+  const title = $('ed-title').value.trim() || '내 종이 게임';
   const draft = editor.getMap();
   draft.title = title;
   state.editorDraft = draft;
@@ -317,8 +487,8 @@ async function copyShareLink() {
   try {
     if (navigator.share && /Mobi|Android|iPhone/i.test(navigator.userAgent)) {
       await navigator.share({
-        title: `종이게임 — ${state.lastSharedMap?.title || '4층 모험'}`,
-        text: '내가 만든 종이게임 4층 보스까지 깰 수 있어?',
+        title: `종이게임 — ${state.lastSharedMap?.title || '내 종이 게임'}`,
+        text: '내가 만든 종이게임 깰 수 있어?',
         url
       });
       return;
@@ -334,17 +504,34 @@ async function copyShareLink() {
   }
 }
 
-// ================= 이벤트 연결 =================
-function bindEvents() {
-  // 소리 토글
-  const toggleSfx = () => {
-    sfx.toggleMute();
-    syncSoundUi();
+// ================= 이벤트 바인딩 =================
+function bindPadBtn(id, key) {
+  const btn = $(id);
+  const down = (e) => {
+    e.preventDefault();
+    btn.classList.add('pressed');
+    engine.setPadInput(key, true);
   };
+  const up = (e) => {
+    e.preventDefault();
+    btn.classList.remove('pressed');
+    engine.setPadInput(key, false);
+  };
+  btn.addEventListener('pointerdown', down, { passive: false });
+  btn.addEventListener('pointerup', up);
+  btn.addEventListener('pointercancel', up);
+  btn.addEventListener('pointerleave', up);
+}
+
+function bindEvents() {
+  const toggleSfx = () => { sfx.toggleMute(); syncSoundUi(); };
   $('btn-sound-list').addEventListener('click', toggleSfx);
   $('btn-sound-play').addEventListener('click', toggleSfx);
 
-  // 목록 탭
+  bindPadBtn('pad-left', 'left');
+  bindPadBtn('pad-right', 'right');
+  bindPadBtn('pad-jump', 'jump');
+
   document.querySelectorAll('.tab').forEach((tab) => {
     tab.addEventListener('click', () => {
       sfx.tap();
@@ -358,12 +545,8 @@ function bindEvents() {
     });
   });
 
-  $('btn-new-map').addEventListener('click', () => {
-    sfx.tap();
-    openEditor(null);
-  });
+  $('btn-new-map').addEventListener('click', () => { sfx.tap(); openEditor(null); });
 
-  // 플레이 화면 버튼
   $('btn-play-back').addEventListener('click', async () => {
     sfx.tap();
     if (state.testingFromEditor) {
@@ -371,46 +554,24 @@ function bindEvents() {
       switchView('editor');
       return;
     }
-    // 공유 링크에서 들어왔을 때 URL 정리
-    if (window.location.search) {
-      window.history.replaceState({}, '', window.location.pathname);
-    }
+    if (window.location.search) window.history.replaceState({}, '', window.location.pathname);
     switchView('list');
     await refreshList();
   });
-
   $('btn-play-return-edit').addEventListener('click', () => {
     sfx.tap();
     state.testingFromEditor = false;
     switchView('editor');
   });
-
   $('btn-play-retry').addEventListener('click', () => engine.restartAll());
-  $('btn-play-share').addEventListener('click', () => {
-    if (!state.currentMap) return;
-    sfx.tap();
-    openShareModalForExisting(state.currentMap);
-  });
-  $('btn-play-edit').addEventListener('click', () => {
-    if (!state.currentMap) return;
-    sfx.tap();
-    openEditor(state.currentMap);
-  });
+  $('btn-play-share').addEventListener('click', () => { if (state.currentMap) { sfx.tap(); openShareModalForExisting(state.currentMap); } });
+  $('btn-play-edit').addEventListener('click', () => { if (state.currentMap) { sfx.tap(); openEditor(state.currentMap); } });
 
-  // 클리어 모달 버튼
-  $('btn-clear-retry').addEventListener('click', () => {
-    $('modal-clear').classList.add('hidden');
-    engine.restartAll();
-  });
-  $('btn-clear-share').addEventListener('click', () => {
-    $('modal-clear').classList.add('hidden');
-    if (state.currentMap) openShareModalForExisting(state.currentMap);
-  });
+  $('btn-clear-retry').addEventListener('click', () => { $('modal-clear').classList.add('hidden'); engine.restartAll(); });
+  $('btn-clear-share').addEventListener('click', () => { $('modal-clear').classList.add('hidden'); if (state.currentMap) openShareModalForExisting(state.currentMap); });
   $('btn-clear-list').addEventListener('click', async () => {
     $('modal-clear').classList.add('hidden');
-    if (window.location.search) {
-      window.history.replaceState({}, '', window.location.pathname);
-    }
+    if (window.location.search) window.history.replaceState({}, '', window.location.pathname);
     switchView('list');
     await refreshList();
   });
@@ -422,14 +583,8 @@ function bindEvents() {
     if (next) openPlay(next, { fromEditor: false });
   });
 
-  // 에디터 상단 & 보조 버튼
-  $('btn-ed-back').addEventListener('click', async () => {
-    sfx.tap();
-    switchView('list');
-    await refreshList();
-  });
-  $('btn-ed-4floor').addEventListener('click', () => editor.applyFourFloorPreset());
-  $('btn-ed-clear').addEventListener('click', () => editor.clearAllElements());
+  // 에디터 상단 & 스튜디오 바
+  $('btn-ed-back').addEventListener('click', async () => { sfx.tap(); switchView('list'); await refreshList(); });
   $('btn-ed-test').addEventListener('click', () => {
     sfx.tap();
     const draft = editor.getMap();
@@ -437,46 +592,107 @@ function bindEvents() {
     state.editorDraft = draft;
     openPlay(draft, { fromEditor: true });
   });
-  $('btn-ed-save').addEventListener('click', () => {
-    sfx.tap();
-    openPublishModalFromEditor();
+  $('btn-ed-save').addEventListener('click', () => { sfx.tap(); openPublishModalFromEditor(); });
+
+  $('btn-ed-undo').addEventListener('click', () => { editor.undo(); syncStudioMetaUi(); });
+  $('btn-ed-paper').addEventListener('click', () => { sfx.tap(); renderPaperSwatches(); $('modal-paper').classList.remove('hidden'); });
+  $('btn-paper-close').addEventListener('click', () => $('modal-paper').classList.add('hidden'));
+
+  $('btn-ed-rules').addEventListener('click', () => { sfx.tap(); openRulesModal(); });
+  $('btn-rules-close').addEventListener('click', () => $('modal-rules').classList.add('hidden'));
+  $('btn-ed-4floor').addEventListener('click', () => { editor.applyFourFloorPreset(); $('modal-rules').classList.add('hidden'); });
+  $('btn-ed-clear').addEventListener('click', () => { editor.clearAllElements(); $('modal-rules').classList.add('hidden'); });
+
+  $('rule-mode').querySelectorAll('button').forEach((b) => {
+    b.addEventListener('click', () => {
+      editor.setRules({ mode: b.dataset.val });
+      $('rule-mode').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
+      syncStudioMetaUi();
+    });
+  });
+  $('rule-win').querySelectorAll('button').forEach((b) => {
+    b.addEventListener('click', () => {
+      editor.setRules({ winRule: b.dataset.val });
+      $('rule-win').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
+      $('rule-survive-wrap').classList.toggle('hidden', b.dataset.val !== 'survive');
+      syncStudioMetaUi();
+    });
+  });
+  $('rule-survive-sec').querySelectorAll('button').forEach((b) => {
+    b.addEventListener('click', () => {
+      editor.setRules({ surviveSec: Number(b.dataset.val) });
+      $('rule-survive-sec').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
+    });
   });
 
-  // 에디터 하단 도구 팔레트
+  // AI 자동 배치 모달
+  $('btn-ed-ai').addEventListener('click', () => { sfx.tap(); $('modal-ai').classList.remove('hidden'); });
+  $('btn-ai-close').addEventListener('click', () => $('modal-ai').classList.add('hidden'));
+  document.querySelectorAll('.ai-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      sfx.tap();
+      $('ai-prompt-input').value = chip.dataset.prompt || '';
+    });
+  });
+  $('btn-ai-generate').addEventListener('click', () => {
+    const prompt = $('ai-prompt-input').value.trim();
+    const curPaper = (editor.map && editor.map.paper) || 'white';
+    const next = generateAiMap(prompt, curPaper);
+    editor.replaceMapWithUndo(next);
+    $('ed-title').value = next.title;
+    syncStudioMetaUi();
+    sfx.aiMagic();
+    $('modal-ai').classList.add('hidden');
+    showToast(`AI가 "${next.title}" 맵을 설계했어요!`);
+  });
+  $('btn-ai-populate').addEventListener('click', () => {
+    const prompt = $('ai-prompt-input').value.trim();
+    const { map, added } = aiAutoPopulate(editor.getMap(), prompt);
+    editor.replaceMapWithUndo(map);
+    syncStudioMetaUi();
+    sfx.aiMagic();
+    $('modal-ai').classList.add('hidden');
+    showToast(added > 0 ? `AI가 빈 곳에 요소 ${added}개를 자동 배치했어요!` : '빈 공간이 부족해요!');
+  });
+
+  // 도구 카테고리 & 도구 선택
+  document.querySelectorAll('.dock-cat').forEach((btn) => {
+    btn.addEventListener('click', () => { sfx.tap(); selectDockCat(btn.dataset.cat); });
+  });
   document.querySelectorAll('.tool-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      sfx.tap();
-      selectTool(btn.dataset.tool);
-    });
+    btn.addEventListener('click', () => { sfx.tap(); selectTool(btn.dataset.tool); });
   });
 
-  // 속성 바 이벤트
+  // 속성 바
   $('prop-pattern').querySelectorAll('button').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      sfx.tap();
-      editor.updateSelected({ pattern: btn.dataset.val });
-    });
+    btn.addEventListener('click', () => { sfx.tap(); editor.updateSelected({ pattern: btn.dataset.val }); });
   });
   $('prop-speed').querySelectorAll('button').forEach((btn) => {
     btn.addEventListener('click', () => {
       sfx.tap();
       const sel = editor.getSelectedItem();
-      const sign = sel && sel.kind === 'obs' && Number(sel.item.speed) < 0 ? -1 : 1;
+      const sign = sel && Number(sel.item.speed) < 0 ? -1 : 1;
       editor.updateSelected({ speed: Number(btn.dataset.val) * sign });
     });
+  });
+  $('prop-wall-kind').querySelectorAll('button').forEach((btn) => {
+    btn.addEventListener('click', () => { sfx.tap(); editor.updateSelected({ kind: btn.dataset.val }); });
+  });
+  $('prop-wall-move').querySelectorAll('button').forEach((btn) => {
+    btn.addEventListener('click', () => { sfx.tap(); editor.updateSelected({ pattern: btn.dataset.val }); });
   });
   $('prop-size-dec').addEventListener('click', () => editor.adjustSelectedSize(-3));
   $('prop-size-inc').addEventListener('click', () => editor.adjustSelectedSize(3));
   $('prop-reverse').addEventListener('click', () => editor.reverseSelectedMotion());
   $('prop-range-dec').addEventListener('click', () => {
     const sel = editor.getSelectedItem();
-    if (!sel || sel.kind !== 'obs') return;
+    if (!sel) return;
     sfx.tap();
     editor.updateSelected({ range: Math.max(12, (sel.item.range || 40) - 16) });
   });
   $('prop-range-inc').addEventListener('click', () => {
     const sel = editor.getSelectedItem();
-    if (!sel || sel.kind !== 'obs') return;
+    if (!sel) return;
     sfx.tap();
     editor.updateSelected({ range: Math.min(220, (sel.item.range || 40) + 16) });
   });
@@ -485,14 +701,12 @@ function bindEvents() {
   $('prop-h-dec').addEventListener('click', () => editor.adjustSelectedWallDim('h', -20));
   $('prop-h-inc').addEventListener('click', () => editor.adjustSelectedWallDim('h', 20));
   $('prop-wall-flip').addEventListener('click', () => editor.flipSelectedWall());
-  $('prop-boss-dec').addEventListener('click', () => editor.adjustSelectedSize(-4));
-  $('prop-boss-inc').addEventListener('click', () => editor.adjustSelectedSize(4));
-  $('prop-rotate').addEventListener('click', () => editor.rotateSelectedSpike());
+  $('prop-rotate').addEventListener('click', () => editor.rotateSelectedDir());
   $('prop-dup').addEventListener('click', () => editor.duplicateSelected());
   $('prop-del').addEventListener('click', () => editor.deleteSelected());
   $('prop-done').addEventListener('click', () => editor.clearSelection());
 
-  // 공유 모달 이벤트
+  // 공유 모달
   $('btn-confirm-publish').addEventListener('click', async () => {
     const btn = $('btn-confirm-publish');
     btn.disabled = true;
@@ -501,14 +715,15 @@ function bindEvents() {
       const author = $('share-author-input').value.trim() || '익명 연필';
       setSavedAuthor(author);
       const draft = state.editorDraft || editor.getMap();
-      draft.title = $('ed-title').value.trim() || '내 종이 모험';
+      draft.title = $('ed-title').value.trim() || '내 종이 게임';
       draft.author = author;
 
       const { map, shareUrl, persistent } = await publishMap(draft);
       state.lastSharedMap = map;
       state.lastShareUrl = shareUrl;
       state.editorDraft = map;
-      editor.load(map);
+      editor.load(map, { resetUndo: false });
+      syncStudioMetaUi();
 
       $('share-author-wrap').classList.add('hidden');
       $('share-link-wrap').classList.remove('hidden');
@@ -516,7 +731,7 @@ function bindEvents() {
       $('btn-share-play-now').classList.remove('hidden');
       $('share-storage-note').textContent = persistent
         ? '공용 서버에 저장됐어요! 인기순 목록에도 바로 올라갑니다.'
-        : '공유 링크에 맵 정보가 통째로 담겨, 친구가 링크를 열면 어디서든 바로 플레이할 수 있어요.';
+        : '종이색·물리·기믹까지 링크에 모두 담겨 친구가 바로 플레이할 수 있어요.';
       sfx.clear();
       await refreshList();
     } catch {
@@ -526,36 +741,132 @@ function bindEvents() {
       btn.textContent = '저장하고 공유 링크 만들기';
     }
   });
-
   $('btn-copy-link').addEventListener('click', copyShareLink);
   $('btn-share-play-now').addEventListener('click', () => {
     $('modal-share').classList.add('hidden');
-    if (state.lastSharedMap) {
-      openPlay(state.lastSharedMap, { fromEditor: false });
-    }
+    if (state.lastSharedMap) openPlay(state.lastSharedMap, { fromEditor: false });
   });
-  $('btn-share-close').addEventListener('click', () => {
-    $('modal-share').classList.add('hidden');
+  $('btn-share-close').addEventListener('click', () => $('modal-share').classList.add('hidden'));
+
+  // 원터치 이모티콘 전송 (텍스트 채팅 없음)
+  document.querySelectorAll('.emote-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.emote;
+      if (!id) return;
+      sfx.tap();
+      engine.setMyEmote(id);
+      room.sendEmote(id);
+    });
   });
 
-  // 모달 바깥 배경 클릭 닫기
-  $('modal-share').addEventListener('click', (e) => {
-    if (e.target === $('modal-share')) $('modal-share').classList.add('hidden');
+  // 친구 초대 / 같이하기 방 모달
+  const openInviteModal = async () => {
+    if (!state.currentMap) return;
+    sfx.tap();
+    $('invite-nick-input').value = room.name;
+    $('modal-invite').classList.remove('hidden');
+    if (!room.code) {
+      $('invite-room-code').textContent = '생성중';
+      await room.createRoom(state.currentMap);
+    }
+    syncRoomUi();
+  };
+  $('btn-play-invite').addEventListener('click', openInviteModal);
+
+  $('invite-nick-input').addEventListener('change', (e) => {
+    room.setProfile(e.target.value);
+    syncRoomUi();
+    showToast(`닉네임을 "${room.name}"(으)로 바꿨어요!`);
+  });
+
+  const copyInviteLink = async (useNative = false) => {
+    const url = $('invite-url-input').value;
+    if (!url) return;
+    if (useNative && navigator.share) {
+      try {
+        await navigator.share({
+          title: `종이게임 같이하자! (방 ${room.code})`,
+          text: `"${state.currentMap?.title || '종이게임'}" 같이 플레이해요! 방 코드: ${room.code}`,
+          url
+        });
+        return;
+      } catch {}
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast('초대 링크를 복사했어요! 친구에게 보내보세요');
+    } catch {
+      $('invite-url-input').select();
+      document.execCommand('copy');
+      showToast('초대 링크를 복사했어요!');
+    }
+  };
+  $('btn-copy-invite').addEventListener('click', () => copyInviteLink(false));
+  $('btn-invite-share-native').addEventListener('click', () => copyInviteLink(true));
+  $('btn-invite-leave').addEventListener('click', () => {
+    room.leave();
+    $('modal-invite').classList.add('hidden');
+    showToast('같이하기 방에서 나왔어요');
+  });
+  $('btn-invite-close').addEventListener('click', () => $('modal-invite').classList.add('hidden'));
+
+  // 방 코드로 바로 입장
+  $('btn-join-room').addEventListener('click', () => {
+    sfx.tap();
+    $('join-code-input').value = '';
+    $('modal-join').classList.remove('hidden');
+  });
+  $('btn-join-close').addEventListener('click', () => $('modal-join').classList.add('hidden'));
+  $('btn-join-confirm').addEventListener('click', async () => {
+    const code = $('join-code-input').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length < 4) {
+      showToast('4자리 방 코드를 입력해 주세요!');
+      return;
+    }
+    const info = await room.fetchRoomInfo(code);
+    const targetMap = (info && info.map)
+      ? sanitizeMap(info.map)
+      : state.maps[0];
+    if (!targetMap) {
+      showToast('방을 찾지 못했어요. 초대 링크로 접속해 보세요!');
+      return;
+    }
+    $('modal-join').classList.add('hidden');
+    await openPlay(targetMap, { fromEditor: false });
+    await room.joinRoom(code, targetMap);
+    showToast(`방 ${code}에 입장했어요! 이모티콘으로 인사해 보세요`);
+  });
+
+  // 모달 바깥 클릭 닫기
+  ['modal-share', 'modal-paper', 'modal-rules', 'modal-ai', 'modal-invite', 'modal-join'].forEach((id) => {
+    $(id).addEventListener('click', (e) => {
+      if (e.target === $(id)) $(id).classList.add('hidden');
+    });
   });
 }
 
-// ================= 부팅 =================
 async function boot() {
   syncSoundUi();
   bindEvents();
+  const params = new URLSearchParams(window.location.search);
+  const roomCode = (params.get('r') || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-  // 공유 링크(?m= 또는 ?d=)로 들어오면 바로 그 맵 플레이 시작!
-  const sharedMap = await loadMapFromUrl();
+  let sharedMap = await loadMapFromUrl();
   await refreshList();
 
+  if (!sharedMap && roomCode) {
+    const info = await room.fetchRoomInfo(roomCode);
+    if (info && info.map) sharedMap = sanitizeMap(info.map);
+  }
+
   if (sharedMap) {
-    openPlay(sharedMap, { fromEditor: false });
-    showToast(`"${sharedMap.title}" 공유 맵을 불러왔어요!`);
+    await openPlay(sharedMap, { fromEditor: false });
+    if (roomCode) {
+      await room.joinRoom(roomCode, sharedMap);
+      showToast(`방 ${roomCode}에 입장했어요! 친구들과 같이 플레이해요`);
+    } else {
+      showToast(`"${sharedMap.title}" 공유 맵을 불러왔어요!`);
+    }
   } else {
     switchView('list');
   }

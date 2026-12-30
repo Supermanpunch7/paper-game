@@ -5,6 +5,9 @@
   "functions": {
     "api/maps.mjs": {
       "maxDuration": 15
+    },
+    "api/room.mjs": {
+      "maxDuration": 15
     }
   },
   "headers": [

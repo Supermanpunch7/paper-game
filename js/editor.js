@@ -1,17 +1,20 @@
-// A4 종이게임 자유 맵 에디터
-// - 층·벽 도구: 드래그로 가로 바닥·세로 벽·네모 블록 자유 그리기 (짧은 탭은 기본 막대 배치)
-// - 장애물·보스·시작점: A4 어디든 자유 배치, 크기·움직임 패턴·속도·방향·범위 자유 조절
+// 종이게임 스튜디오 맵 에디터 (실행 취소 Undo, 자유 벽 그리기, 기믹·대포·포탈·특수발판, 종이색·규칙)
 
 import {
   PAPER_W, PAPER_H, MARGIN_L, MARGIN_R, MARGIN_T, MARGIN_B,
-  drawPaperBase, drawWall, drawObstacleTrack, drawObstacle,
+  drawPaperBase, drawWall, drawObstacleTrack, drawObstacle, drawGimmick,
   drawStartFlag, drawBoss
-} from './sketch.js?v=1.2';
-import { createFourFloorWalls } from './maps-seed.js?v=1.2';
-import { sfx } from './sfx.js';
+} from './sketch.js?v=2.0';
+import { createFourFloorWalls } from './maps-seed.js?v=2.0';
+import { sfx } from './sfx.js?v=2.0';
 
 const MAX_WALLS = 120;
 const MAX_OBS = 120;
+const MAX_GIMMICKS = 120;
+const MAX_UNDO = 30;
+
+const OBS_TOOLS = new Set(['spike', 'bomb', 'mover', 'turret']);
+const GIMMICK_TOOLS = new Set(['portal', 'spring', 'coin', 'key', 'door', 'checkpoint', 'boost', 'shield']);
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
@@ -28,18 +31,21 @@ function nextId(prefix) {
 }
 
 export class MapEditor {
-  constructor(canvas, { onSelectChange, onTip } = {}) {
+  constructor(canvas, { onSelectChange, onTip, onUndoChange } = {}) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.onSelectChange = onSelectChange || (() => {});
     this.onTip = onTip || (() => {});
+    this.onUndoChange = onUndoChange || (() => {});
 
     this.map = null;
+    this.undoStack = [];
     this.tool = 'select';
-    this.selected = null; // { kind: 'wall'|'obs'|'start'|'boss', id?: string }
+    this.selected = null; // { kind: 'wall'|'obs'|'gimmick'|'start'|'boss', id?: string }
     this.dragging = false;
     this.dragOffset = { x: 0, y: 0 };
-    this.wallDraft = null; // { sx, sy, ex, ey } 드래그로 벽 그리는 중
+    this.dragChanged = false;
+    this.wallDraft = null;
     this.activePointerId = null;
 
     this.running = false;
@@ -70,53 +76,110 @@ export class MapEditor {
     };
   }
 
-  load(map) {
+  _pushUndo() {
+    if (!this.map) return;
+    this.undoStack.push(JSON.stringify(this.map));
+    if (this.undoStack.length > MAX_UNDO) this.undoStack.shift();
+    this.onUndoChange(this.undoStack.length > 0);
+  }
+
+  undo() {
+    if (!this.undoStack.length) return;
+    this.map = JSON.parse(this.undoStack.pop());
+    this.selected = null;
+    sfx.tap();
+    this.onSelectChange(null);
+    this.onUndoChange(this.undoStack.length > 0);
+    this.onTip('직전 상태로 되돌렸어요');
+  }
+
+  load(map, { resetUndo = true } = {}) {
     this.map = JSON.parse(JSON.stringify(map));
     if (!this.map.walls) this.map.walls = [];
     if (!this.map.obstacles) this.map.obstacles = [];
-    if (!this.map.start) this.map.start = { x: 58, y: 514 };
-    if (!this.map.boss) this.map.boss = { x: 356, y: 86, r: 28 };
+    if (!this.map.gimmicks) this.map.gimmicks = [];
+    if (!this.map.paper) this.map.paper = 'white';
+    if (!this.map.mode) this.map.mode = 'drag';
+    if (!this.map.winRule) this.map.winRule = 'boss';
+    if (!this.map.surviveSec) this.map.surviveSec = 15;
+    if (!this.map.start) this.map.start = { x: 54, y: 590 };
+    if (!this.map.boss) this.map.boss = { x: 326, y: 80, r: 28, pattern: 'none', range: 0, speed: 1.4 };
+    if (resetUndo) {
+      this.undoStack = [];
+      this.onUndoChange(false);
+    }
     this.selected = null;
     this.wallDraft = null;
     this._resizeCanvas();
     this.onSelectChange(null);
   }
 
+  replaceMapWithUndo(newMap) {
+    this._pushUndo();
+    this.load(newMap, { resetUndo: false });
+  }
+
   getMap() {
     return JSON.parse(JSON.stringify(this.map));
   }
 
+  setPaper(themeId) {
+    if (!this.map) return;
+    this._pushUndo();
+    this.map.paper = themeId;
+    sfx.tap();
+  }
+
+  setRules(patch) {
+    if (!this.map) return;
+    this._pushUndo();
+    Object.assign(this.map, patch);
+    sfx.tap();
+  }
+
   applyFourFloorPreset() {
     if (!this.map) return;
+    this._pushUndo();
     this.map.walls = createFourFloorWalls();
     this.selected = null;
     sfx.place();
     this.onSelectChange(null);
-    this.onTip('4층 기본 틀을 깔았어요! 자유롭게 고치거나 더 그려보세요');
+    this.onTip('4층 기본 틀을 깔았어요!');
   }
 
   clearAllElements() {
     if (!this.map) return;
+    this._pushUndo();
     this.map.walls = [];
     this.map.obstacles = [];
+    this.map.gimmicks = [];
     this.selected = null;
     sfx.erase();
     this.onSelectChange(null);
-    this.onTip('종이를 깨끗이 비웠어요! 마음대로 그려보세요');
+    this.onTip('종이를 깨끗이 비웠어요!');
   }
 
   setTool(tool) {
     this.tool = tool;
     this.wallDraft = null;
     const tips = {
-      select: '요소를 탭해 선택하거나 끌어 옮기세요',
+      select: '요소를 탭해 선택·속성 편집하거나 끌어 옮기세요',
       wall: '종이를 쭉 끌어 바닥·벽·블록을 자유롭게 그리세요',
       spike: '종이 어디든 탭해 가시를 놓으세요',
       bomb: '종이 어디든 탭해 폭탄을 놓으세요',
-      mover: '종이 어디든 탭해 움직이는 장애물을 놓으세요',
-      start: '종이 어디든 탭해 시작점을 옮기세요',
-      boss: '종이 어디든 탭해 보스를 옮기세요',
-      erase: '지울 벽이나 장애물을 탭하세요'
+      mover: '종이 어디든 탭해 움직이는 톱니를 놓으세요',
+      turret: '종이 어디든 탭해 총알을 쏘는 대포를 놓으세요',
+      portal: '포탈 2개를 놓으면 순간이동으로 연결돼요',
+      spring: '닿으면 높게 튕겨 올리는 스프링 점프대',
+      coin: '별 코인을 놓으세요 (코인 모으기 규칙에 활용)',
+      key: '잠긴 문을 여는 황금 열쇠를 놓으세요',
+      door: '열쇠를 먹기 전까지 길을 막는 자물쇠 문',
+      checkpoint: '죽어도 여기서 다시 시작하는 세이브 깃발',
+      boost: '화살표 방향으로 휙 밀어주는 바람 패드',
+      shield: '장애물을 1번 막아주는 보호 방패',
+      start: '캐릭터 시작 위치를 종이 어디든 옮기세요',
+      boss: '보스 위치를 종이 어디든 옮기세요',
+      erase: '지울 요소를 탭하세요'
     };
     this.onTip(tips[tool] || '');
     if (tool !== 'select') {
@@ -135,6 +198,10 @@ export class MapEditor {
       const item = this.map.walls.find((w) => w.id === this.selected.id);
       return item ? { kind: 'wall', item } : null;
     }
+    if (this.selected.kind === 'gimmick') {
+      const item = this.map.gimmicks.find((g) => g.id === this.selected.id);
+      return item ? { kind: 'gimmick', item } : null;
+    }
     if (this.selected.kind === 'start') return { kind: 'start', item: this.map.start };
     if (this.selected.kind === 'boss') return { kind: 'boss', item: this.map.boss };
     return null;
@@ -148,24 +215,35 @@ export class MapEditor {
   updateSelected(patch) {
     const sel = this.getSelectedItem();
     if (!sel) return;
+    this._pushUndo();
     Object.assign(sel.item, patch);
-    if (sel.kind === 'obs' && sel.item.pattern !== 'none' && (!sel.item.range || sel.item.range < 12)) {
-      sel.item.range = sel.item.pattern === 'rot' ? 42 : 64;
+    if ((sel.kind === 'obs' || sel.kind === 'wall' || sel.kind === 'boss')
+      && sel.item.pattern && sel.item.pattern !== 'none' && sel.item.pattern !== 'follow'
+      && (!sel.item.range || sel.item.range < 12)) {
+      sel.item.range = sel.item.pattern === 'rot' ? 42 : 56;
     }
     this.onSelectChange(sel);
   }
 
   flipSelectedWall() {
     const sel = this.getSelectedItem();
-    if (!sel || sel.kind !== 'wall') return;
-    const w = sel.item;
-    const cx = w.x + w.w / 2;
-    const cy = w.y + w.h / 2;
-    const oldW = w.w;
-    w.w = clamp(w.h, 8, MARGIN_R - MARGIN_L);
-    w.h = clamp(oldW, 8, MARGIN_B - MARGIN_T);
-    w.x = clamp(snap(cx - w.w / 2), MARGIN_L, MARGIN_R - w.w);
-    w.y = clamp(snap(cy - w.h / 2), MARGIN_T, MARGIN_B - w.h);
+    if (!sel) return;
+    this._pushUndo();
+    if (sel.kind === 'wall') {
+      const w = sel.item;
+      const cx = w.x + w.w / 2;
+      const cy = w.y + w.h / 2;
+      const oldW = w.w;
+      w.w = clamp(w.h, 8, MARGIN_R - MARGIN_L);
+      w.h = clamp(oldW, 8, MARGIN_B - MARGIN_T);
+      w.x = clamp(snap(cx - w.w / 2), MARGIN_L, MARGIN_R - w.w);
+      w.y = clamp(snap(cy - w.h / 2), MARGIN_T, MARGIN_B - w.h);
+    } else if (sel.kind === 'gimmick' && sel.item.type === 'door') {
+      const g = sel.item;
+      const oldW = g.w || 26;
+      g.w = g.h || 54;
+      g.h = oldW;
+    }
     sfx.tap();
     this.onSelectChange(sel);
   }
@@ -173,6 +251,7 @@ export class MapEditor {
   adjustSelectedWallDim(axis, delta) {
     const sel = this.getSelectedItem();
     if (!sel || sel.kind !== 'wall') return;
+    this._pushUndo();
     const w = sel.item;
     if (axis === 'w') {
       w.w = clamp(w.w + delta, 10, MARGIN_R - MARGIN_L);
@@ -188,29 +267,40 @@ export class MapEditor {
   adjustSelectedSize(delta) {
     const sel = this.getSelectedItem();
     if (!sel) return;
+    this._pushUndo();
     if (sel.kind === 'obs') {
       sel.item.size = clamp((sel.item.size || 17) + delta, 10, 44);
-      sfx.tap();
-      this.onSelectChange(sel);
     } else if (sel.kind === 'boss') {
       sel.item.r = clamp((sel.item.r || 28) + delta, 16, 48);
-      sfx.tap();
-      this.onSelectChange(sel);
     }
+    sfx.tap();
+    this.onSelectChange(sel);
   }
 
   reverseSelectedMotion() {
     const sel = this.getSelectedItem();
-    if (!sel || sel.kind !== 'obs') return;
+    if (!sel || (sel.kind !== 'obs' && sel.kind !== 'wall' && sel.kind !== 'boss')) return;
+    this._pushUndo();
     sel.item.speed = -(Number(sel.item.speed) || 1.8);
     sfx.tap();
     this.onSelectChange(sel);
   }
 
-  rotateSelectedSpike() {
+  rotateSelectedDir() {
     const sel = this.getSelectedItem();
-    if (!sel || sel.kind !== 'obs' || sel.item.type !== 'spike') return;
-    sel.item.dir = ((sel.item.dir || 0) + 1) % 4;
+    if (!sel) return;
+    this._pushUndo();
+    if (sel.kind === 'obs' && (sel.item.type === 'spike' || sel.item.type === 'turret')) {
+      sel.item.dir = ((sel.item.dir || 0) + 1) % 4;
+    } else if (sel.kind === 'gimmick' && sel.item.type === 'boost') {
+      sel.item.dir = ((sel.item.dir || 0) + 1) % 4;
+    } else if (sel.kind === 'gimmick' && sel.item.type === 'portal') {
+      sel.item.pair = ((sel.item.pair || 0) + 1) % 3;
+    } else if (sel.kind === 'gimmick' && sel.item.type === 'door') {
+      const oldW = sel.item.w || 26;
+      sel.item.w = sel.item.h || 54;
+      sel.item.h = oldW;
+    }
     sfx.tap();
     this.onSelectChange(sel);
   }
@@ -219,25 +309,19 @@ export class MapEditor {
     const sel = this.getSelectedItem();
     if (!sel) return;
     if (sel.kind === 'obs') {
-      if (this.map.obstacles.length >= MAX_OBS) {
-        this.onTip(`장애물은 최대 ${MAX_OBS}개까지 놓을 수 있어요`);
-        return;
-      }
+      if (this.map.obstacles.length >= MAX_OBS) return this.onTip(`장애물은 최대 ${MAX_OBS}개까지 가능해요`);
+      this._pushUndo();
       const copy = {
         ...sel.item,
         id: nextId('o'),
-        x: clamp(sel.item.x + 24, MARGIN_L + 8, MARGIN_R - 8),
-        y: clamp(sel.item.y + 18, MARGIN_T + 8, MARGIN_B - 8)
+        x: clamp(sel.item.x + 22, MARGIN_L + 10, MARGIN_R - 10),
+        y: clamp(sel.item.y + 18, MARGIN_T + 10, MARGIN_B - 10)
       };
       this.map.obstacles.push(copy);
       this.selected = { kind: 'obs', id: copy.id };
-      sfx.place();
-      this.onSelectChange(this.getSelectedItem());
     } else if (sel.kind === 'wall') {
-      if (this.map.walls.length >= MAX_WALLS) {
-        this.onTip(`층·벽은 최대 ${MAX_WALLS}개까지 놓을 수 있어요`);
-        return;
-      }
+      if (this.map.walls.length >= MAX_WALLS) return this.onTip(`벽은 최대 ${MAX_WALLS}개까지 가능해요`);
+      this._pushUndo();
       const copy = {
         ...sel.item,
         id: nextId('w'),
@@ -246,20 +330,40 @@ export class MapEditor {
       };
       this.map.walls.push(copy);
       this.selected = { kind: 'wall', id: copy.id };
-      sfx.place();
-      this.onSelectChange(this.getSelectedItem());
+    } else if (sel.kind === 'gimmick') {
+      if (this.map.gimmicks.length >= MAX_GIMMICKS) return this.onTip(`기믹은 최대 ${MAX_GIMMICKS}개까지 가능해요`);
+      this._pushUndo();
+      const copy = {
+        ...sel.item,
+        id: nextId('g'),
+        x: clamp(sel.item.x + 24, MARGIN_L + 12, MARGIN_R - 12),
+        y: clamp(sel.item.y + 20, MARGIN_T + 12, MARGIN_B - 12)
+      };
+      this.map.gimmicks.push(copy);
+      this.selected = { kind: 'gimmick', id: copy.id };
+    } else {
+      return;
     }
+    sfx.place();
+    this.onSelectChange(this.getSelectedItem());
   }
 
   deleteSelected() {
     const sel = this.getSelectedItem();
     if (!sel) return;
     if (sel.kind === 'obs') {
+      this._pushUndo();
       this.map.obstacles = this.map.obstacles.filter((o) => o.id !== sel.item.id);
       sfx.erase();
       this.clearSelection();
     } else if (sel.kind === 'wall') {
+      this._pushUndo();
       this.map.walls = this.map.walls.filter((w) => w.id !== sel.item.id);
+      sfx.erase();
+      this.clearSelection();
+    } else if (sel.kind === 'gimmick') {
+      this._pushUndo();
+      this.map.gimmicks = this.map.gimmicks.filter((g) => g.id !== sel.item.id);
       sfx.erase();
       this.clearSelection();
     } else {
@@ -272,6 +376,18 @@ export class MapEditor {
       const o = this.map.obstacles[i];
       if (Math.hypot(x - o.x, y - o.y) <= (o.size || 17) + 12) {
         return { kind: 'obs', id: o.id, cx: o.x, cy: o.y };
+      }
+    }
+    for (let i = this.map.gimmicks.length - 1; i >= 0; i--) {
+      const g = this.map.gimmicks[i];
+      if (g.type === 'door') {
+        const hw = (g.w || 26) / 2 + 8;
+        const hh = (g.h || 54) / 2 + 8;
+        if (Math.abs(x - g.x) <= hw && Math.abs(y - g.y) <= hh) {
+          return { kind: 'gimmick', id: g.id, cx: g.x, cy: g.y };
+        }
+      } else if (Math.hypot(x - g.x, y - g.y) <= (g.size || 18) + 12) {
+        return { kind: 'gimmick', id: g.id, cx: g.x, cy: g.y };
       }
     }
     if (Math.hypot(x - this.map.start.x, y - this.map.start.y) <= 24) {
@@ -295,9 +411,8 @@ export class MapEditor {
     const dx = Math.abs(ex - sx);
     const dy = Math.abs(ey - sy);
 
-    // 짧은 탭이면 기본 가로 막대
     if (dx < 14 && dy < 14) {
-      const w = 100;
+      const w = 96;
       const h = 12;
       return {
         x: clamp(snap(sx - w / 2), MARGIN_L, MARGIN_R - w),
@@ -307,7 +422,6 @@ export class MapEditor {
       };
     }
 
-    // 가로 선처럼 끌면 얇은 가로 바닥, 세로 선처럼 끌면 얇은 세로 벽, 대각선이면 네모 블록!
     let x1 = Math.min(sx, ex);
     let y1 = Math.min(sy, ey);
     let w = dx;
@@ -340,11 +454,18 @@ export class MapEditor {
       if (this.tool === 'erase') {
         const hit = this._hitTest(p.x, p.y);
         if (hit && hit.kind === 'obs') {
+          this._pushUndo();
           this.map.obstacles = this.map.obstacles.filter((o) => o.id !== hit.id);
           sfx.erase();
           this.clearSelection();
         } else if (hit && hit.kind === 'wall') {
+          this._pushUndo();
           this.map.walls = this.map.walls.filter((w) => w.id !== hit.id);
+          sfx.erase();
+          this.clearSelection();
+        } else if (hit && hit.kind === 'gimmick') {
+          this._pushUndo();
+          this.map.gimmicks = this.map.gimmicks.filter((g) => g.id !== hit.id);
           sfx.erase();
           this.clearSelection();
         } else if (hit) {
@@ -354,6 +475,7 @@ export class MapEditor {
       }
 
       if (this.tool === 'start') {
+        this._pushUndo();
         this.map.start.x = clamp(snap(p.x), MARGIN_L + 10, MARGIN_R - 10);
         this.map.start.y = clamp(snap(p.y), MARGIN_T + 10, MARGIN_B - 10);
         this.selected = { kind: 'start' };
@@ -365,6 +487,7 @@ export class MapEditor {
       }
 
       if (this.tool === 'boss') {
+        this._pushUndo();
         this.map.boss.x = clamp(snap(p.x), MARGIN_L + 16, MARGIN_R - 16);
         this.map.boss.y = clamp(snap(p.y), MARGIN_T + 16, MARGIN_B - 16);
         this.selected = { kind: 'boss' };
@@ -376,36 +499,60 @@ export class MapEditor {
       }
 
       if (this.tool === 'wall') {
-        if (this.map.walls.length >= MAX_WALLS) {
-          this.onTip(`층·벽은 최대 ${MAX_WALLS}개까지 놓을 수 있어요`);
-          return;
-        }
+        if (this.map.walls.length >= MAX_WALLS) return this.onTip(`벽은 최대 ${MAX_WALLS}개까지 놓을 수 있어요`);
         const sx = clamp(p.x, MARGIN_L, MARGIN_R);
         const sy = clamp(p.y, MARGIN_T, MARGIN_B);
         this.wallDraft = { sx, sy, ex: sx, ey: sy };
         return;
       }
 
-      if (this.tool === 'spike' || this.tool === 'bomb' || this.tool === 'mover') {
-        if (this.map.obstacles.length >= MAX_OBS) {
-          this.onTip(`장애물은 최대 ${MAX_OBS}개까지 놓을 수 있어요`);
-          return;
-        }
+      if (OBS_TOOLS.has(this.tool)) {
+        if (this.map.obstacles.length >= MAX_OBS) return this.onTip(`장애물은 최대 ${MAX_OBS}개까지 놓을 수 있어요`);
+        this._pushUndo();
         const isMover = this.tool === 'mover';
         const no = {
           id: nextId('o'),
           type: this.tool,
-          x: clamp(snap(p.x), MARGIN_L + 8, MARGIN_R - 8),
-          y: clamp(snap(p.y), MARGIN_T + 8, MARGIN_B - 8),
+          x: clamp(snap(p.x), MARGIN_L + 10, MARGIN_R - 10),
+          y: clamp(snap(p.y), MARGIN_T + 10, MARGIN_B - 10),
           size: isMover ? 18 : 17,
           pattern: isMover ? 'h' : 'none',
-          range: isMover ? 64 : 0,
+          range: isMover ? 60 : 0,
           speed: 1.8,
           phase: 0,
-          dir: 0
+          dir: this.tool === 'turret' ? 1 : 0
         };
         this.map.obstacles.push(no);
         this.selected = { kind: 'obs', id: no.id };
+        this.dragging = true;
+        this.dragOffset = { x: 0, y: 0 };
+        sfx.place();
+        this.onSelectChange(this.getSelectedItem());
+        return;
+      }
+
+      if (GIMMICK_TOOLS.has(this.tool)) {
+        if (this.map.gimmicks.length >= MAX_GIMMICKS) return this.onTip(`기믹은 최대 ${MAX_GIMMICKS}개까지 놓을 수 있어요`);
+        this._pushUndo();
+        // 포탈은 2개마다 자동으로 A->B->C 짝 지정
+        let pair = 0;
+        if (this.tool === 'portal') {
+          const cnt = this.map.gimmicks.filter((g) => g.type === 'portal').length;
+          pair = Math.floor(cnt / 2) % 3;
+        }
+        const ng = {
+          id: nextId('g'),
+          type: this.tool,
+          x: clamp(snap(p.x), MARGIN_L + 14, MARGIN_R - 14),
+          y: clamp(snap(p.y), MARGIN_T + 14, MARGIN_B - 14),
+          size: 17,
+          pair,
+          dir: 0,
+          w: this.tool === 'door' ? 24 : undefined,
+          h: this.tool === 'door' ? 56 : undefined
+        };
+        this.map.gimmicks.push(ng);
+        this.selected = { kind: 'gimmick', id: ng.id };
         this.dragging = true;
         this.dragOffset = { x: 0, y: 0 };
         sfx.place();
@@ -418,6 +565,7 @@ export class MapEditor {
       if (hit) {
         this.selected = { kind: hit.kind, id: hit.id };
         this.dragging = true;
+        this.dragChanged = false;
         this.dragOffset = { x: hit.cx - p.x, y: hit.cy - p.y };
         sfx.tap();
         this.onSelectChange(this.getSelectedItem());
@@ -441,9 +589,14 @@ export class MapEditor {
       const sel = this.getSelectedItem();
       if (!sel) return;
 
-      if (sel.kind === 'obs') {
-        sel.item.x = clamp(snap(p.x + this.dragOffset.x), MARGIN_L + 8, MARGIN_R - 8);
-        sel.item.y = clamp(snap(p.y + this.dragOffset.y), MARGIN_T + 8, MARGIN_B - 8);
+      if (!this.dragChanged && this.tool === 'select') {
+        this._pushUndo();
+        this.dragChanged = true;
+      }
+
+      if (sel.kind === 'obs' || sel.kind === 'gimmick') {
+        sel.item.x = clamp(snap(p.x + this.dragOffset.x), MARGIN_L + 10, MARGIN_R - 10);
+        sel.item.y = clamp(snap(p.y + this.dragOffset.y), MARGIN_T + 10, MARGIN_B - 10);
       } else if (sel.kind === 'wall') {
         sel.item.x = clamp(snap(p.x + this.dragOffset.x), MARGIN_L, MARGIN_R - sel.item.w);
         sel.item.y = clamp(snap(p.y + this.dragOffset.y), MARGIN_T, MARGIN_B - sel.item.h);
@@ -462,7 +615,8 @@ export class MapEditor {
         const rect = this._computeDraftWallRect();
         this.wallDraft = null;
         if (rect) {
-          const nw = { id: nextId('w'), ...rect };
+          this._pushUndo();
+          const nw = { id: nextId('w'), kind: 'solid', pattern: 'none', range: 0, speed: 1.6, ...rect };
           this.map.walls.push(nw);
           this.selected = { kind: 'wall', id: nw.id };
           sfx.place();
@@ -470,6 +624,7 @@ export class MapEditor {
         }
       }
       this.dragging = false;
+      this.dragChanged = false;
       this.activePointerId = null;
     };
     c.addEventListener('pointerup', endDrag);
@@ -505,42 +660,52 @@ export class MapEditor {
   _render() {
     if (!this.map) return;
     const ctx = this.ctx;
+    const themeId = this.map.paper || 'white';
     ctx.save();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
-    drawPaperBase(ctx, { showGrid: true });
+    drawPaperBase(ctx, { themeId, showGrid: true });
 
     const sel = this.selected;
 
     this.map.walls.forEach((w, i) => {
       const isSel = sel && sel.kind === 'wall' && sel.id === w.id;
-      drawWall(ctx, w, i, isSel);
+      drawWall(ctx, w, i, { selected: isSel, themeId, t: this.time, editorMode: true });
     });
 
-    // 드래그 중인 새 벽 미리보기
     if (this.wallDraft) {
       const preview = this._computeDraftWallRect();
       if (preview) {
         ctx.save();
         ctx.globalAlpha = 0.72;
-        drawWall(ctx, preview, 99, true);
+        drawWall(ctx, { ...preview, kind: 'solid' }, 99, { selected: true, themeId, editorMode: true });
         ctx.restore();
       }
     }
 
     this.map.obstacles.forEach((o) => {
       const isSel = sel && sel.kind === 'obs' && sel.id === o.id;
-      drawObstacleTrack(ctx, o, isSel);
+      drawObstacleTrack(ctx, o, { selected: isSel, themeId });
     });
 
-    drawStartFlag(ctx, this.map.start, sel && sel.kind === 'start');
+    this.map.gimmicks.forEach((g) => {
+      const isSel = sel && sel.kind === 'gimmick' && sel.id === g.id;
+      drawGimmick(ctx, g, this.time, { selected: isSel, themeId });
+    });
+
+    drawStartFlag(ctx, this.map.start, sel && sel.kind === 'start', themeId);
 
     this.map.obstacles.forEach((o) => {
       const isSel = sel && sel.kind === 'obs' && sel.id === o.id;
-      drawObstacle(ctx, o, this.time, { selected: isSel, editorMode: true });
+      drawObstacle(ctx, o, this.time, { selected: isSel, editorMode: true, themeId });
     });
 
-    drawBoss(ctx, this.map.boss, this.time, { selected: sel && sel.kind === 'boss' });
+    if (this.map.boss) {
+      if (this.map.boss.pattern && this.map.boss.pattern !== 'none') {
+        drawObstacleTrack(ctx, this.map.boss, { selected: sel && sel.kind === 'boss', themeId });
+      }
+      drawBoss(ctx, this.map.boss, this.time, { selected: sel && sel.kind === 'boss', themeId });
+    }
 
     ctx.restore();
   }

@@ -13,8 +13,13 @@ const REST_URL = (env.KV_REST_API_URL || env.UPSTASH_REDIS_REST_URL || '').repla
 const REST_TOKEN = env.KV_REST_API_TOKEN || env.UPSTASH_REDIS_REST_TOKEN || '';
 const REDIS_URL = env.REDIS_URL || env.KV_URL || '';
 
-const TYPES = ['spike', 'bomb', 'mover'];
-const PATS = ['none', 'h', 'v', 'rot'];
+const TYPES = ['spike', 'bomb', 'mover', 'turret'];
+const PATS = ['none', 'h', 'v', 'rot', 'patrol', 'follow'];
+const WALL_KINDS = ['solid', 'bounce', 'ice', 'vanish'];
+const GIMMICK_TYPES = ['portal', 'spring', 'coin', 'key', 'door', 'checkpoint', 'boost', 'shield'];
+const PAPERS = ['white', 'cream', 'grid', 'lined', 'pink', 'sky', 'mint', 'yellow', 'chalk'];
+const MODES = ['drag', 'jump', 'space'];
+const RULES = ['boss', 'coins', 'survive'];
 
 let redisClient = null;
 if (!REST_URL && REDIS_URL) {
@@ -133,10 +138,15 @@ function sanitizeMap(raw) {
   const walls = Array.isArray(raw.walls)
     ? raw.walls.slice(0, 120).map((w, i) => ({
       id: String(w.id || 'w' + i).slice(0, 20),
-      x: clamp(w.x, 16, 396),
-      y: clamp(w.y, 18, 568),
-      w: clamp(w.w, 8, 388),
-      h: clamp(w.h, 8, 558)
+      x: clamp(w.x, 10, 372),
+      y: clamp(w.y, 10, 642),
+      w: clamp(w.w, 8, 370),
+      h: clamp(w.h, 8, 640),
+      kind: WALL_KINDS.includes(w.kind) ? w.kind : 'solid',
+      pattern: ['none', 'h', 'v'].includes(w.pattern) ? w.pattern : 'none',
+      range: clamp(w.range || 0, 0, 220),
+      speed: clamp(w.speed || 1.6, -6, 6) || 1.6,
+      phase: clamp(w.phase || 0, -20, 20)
     }))
     : [];
 
@@ -144,8 +154,8 @@ function sanitizeMap(raw) {
     ? raw.obstacles.slice(0, 120).map((o, i) => ({
       id: String(o.id || 'o' + i).slice(0, 20),
       type: TYPES.includes(o.type) ? o.type : 'spike',
-      x: clamp(o.x, 20, 400),
-      y: clamp(o.y, 22, 572),
+      x: clamp(o.x, 16, 374),
+      y: clamp(o.y, 16, 644),
       size: clamp(o.size || 17, 10, 46),
       pattern: PATS.includes(o.pattern) ? o.pattern : 'none',
       range: clamp(o.range || 0, 0, 220),
@@ -155,8 +165,22 @@ function sanitizeMap(raw) {
     }))
     : [];
 
-  const st = raw.start || { x: 58, y: 514 };
-  const bs = raw.boss || { x: 356, y: 86, r: 28 };
+  const gimmicks = Array.isArray(raw.gimmicks)
+    ? raw.gimmicks.slice(0, 120).map((g, i) => ({
+      id: String(g.id || 'g' + i).slice(0, 20),
+      type: GIMMICK_TYPES.includes(g.type) ? g.type : 'coin',
+      x: clamp(g.x, 18, 372),
+      y: clamp(g.y, 18, 642),
+      size: clamp(g.size || 17, 12, 34),
+      pair: Math.abs(Math.round(Number(g.pair) || 0)) % 3,
+      dir: Math.abs(Math.round(Number(g.dir) || 0)) % 4,
+      w: g.w ? clamp(g.w, 12, 160) : undefined,
+      h: g.h ? clamp(g.h, 12, 160) : undefined
+    }))
+    : [];
+
+  const st = raw.start || { x: 54, y: 590 };
+  const bs = raw.boss || { x: 326, y: 80, r: 28 };
   const cleanId = typeof raw.id === 'string' && /^[a-zA-Z0-9_-]{4,28}$/.test(raw.id) && !raw.id.startsWith('seed-')
     ? raw.id
     : 'm-' + randomBytes(4).toString('hex');
@@ -165,14 +189,26 @@ function sanitizeMap(raw) {
     id: cleanId,
     title: String(raw.title || '내 종이 게임').trim().slice(0, 22) || '내 종이 게임',
     author: String(raw.author || '익명 연필').trim().slice(0, 14) || '익명 연필',
-    diff: '유저맵',
+    diff: String(raw.diff || '유저맵').slice(0, 12),
+    paper: PAPERS.includes(raw.paper) ? raw.paper : 'white',
+    mode: MODES.includes(raw.mode) ? raw.mode : 'drag',
+    winRule: RULES.includes(raw.winRule) ? raw.winRule : 'boss',
+    surviveSec: clamp(raw.surviveSec || 15, 5, 120),
     seed: false,
     plays: 0,
     createdAt: Date.now(),
-    start: { x: clamp(st.x, 24, 396), y: clamp(st.y, 26, 568) },
-    boss: { x: clamp(bs.x, 28, 392), y: clamp(bs.y, 30, 564), r: clamp(bs.r || 28, 16, 48) },
+    start: { x: clamp(st.x, 20, 370), y: clamp(st.y, 20, 640) },
+    boss: {
+      x: clamp(bs.x, 24, 366),
+      y: clamp(bs.y, 24, 636),
+      r: clamp(bs.r || 28, 16, 48),
+      pattern: PATS.includes(bs.pattern) ? bs.pattern : 'none',
+      range: clamp(bs.range || 0, 0, 180),
+      speed: clamp(bs.speed || 1.4, -6, 6) || 1.4
+    },
     walls,
-    obstacles
+    obstacles,
+    gimmicks
   };
 }
 

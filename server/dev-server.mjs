@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import mapsHandler from '../api/maps.mjs';
+import roomHandler from '../api/room.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -26,6 +27,9 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === '/api/maps') {
     return mapsHandler(req, res);
+  }
+  if (url.pathname === '/api/room') {
+    return roomHandler(req, res);
   }
 
   let relPath = decodeURIComponent(url.pathname);
