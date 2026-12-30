@@ -1,14 +1,14 @@
 // 종이게임 메인 앱 컨트롤러 (맵 목록 / 플레이 / 에디터 / 공유 링크)
 
-import { createBlankEditorMap } from './maps-seed.js?v=1.1';
-import { renderThumbnail } from './sketch.js';
-import { GameEngine } from './engine.js';
-import { MapEditor } from './editor.js?v=1.1';
+import { createBlankEditorMap } from './maps-seed.js?v=1.2';
+import { renderThumbnail } from './sketch.js?v=1.2';
+import { GameEngine } from './engine.js?v=1.2';
+import { MapEditor } from './editor.js?v=1.2';
 import { sfx } from './sfx.js';
 import {
   fetchAllMaps, loadMapFromUrl, publishMap, recordPlay,
   buildShareUrl, getMyMapIds, getSavedAuthor, setSavedAuthor
-} from './store.js?v=1.1';
+} from './store.js?v=1.2';
 
 const $ = (id) => document.getElementById(id);
 
@@ -103,7 +103,7 @@ const editor = new MapEditor($('ed-canvas'), {
 
 function renderPropsBar(sel) {
   const bar = $('ed-props');
-  if (!sel || sel.kind === 'start' || sel.kind === 'boss') {
+  if (!sel || sel.kind === 'start') {
     bar.classList.add('hidden');
     return;
   }
@@ -114,25 +114,43 @@ function renderPropsBar(sel) {
     $('prop-pattern-row').classList.remove('hidden');
     $('prop-motion-row').classList.toggle('hidden', (o.pattern || 'none') === 'none');
     $('prop-wall-row').classList.add('hidden');
+    $('prop-boss-row').classList.add('hidden');
     $('prop-rotate').classList.toggle('hidden', o.type !== 'spike');
+    $('prop-dup').classList.remove('hidden');
+    $('prop-del').classList.remove('hidden');
 
     $('prop-pattern').querySelectorAll('button').forEach((b) => {
       b.classList.toggle('active', b.dataset.val === (o.pattern || 'none'));
     });
 
     const spd = Math.abs(Number(o.speed) || 1.8);
-    const spdKey = spd < 1.4 ? '1.0' : spd > 2.3 ? '2.9' : '1.8';
+    const spdKey = spd < 1.4 ? '1.0' : spd < 2.4 ? '1.8' : spd < 3.6 ? '2.9' : '4.4';
     $('prop-speed').querySelectorAll('button').forEach((b) => {
       b.classList.toggle('active', b.dataset.val === spdKey);
     });
+    $('prop-size-val').textContent = String(Math.round(o.size || 17));
     $('prop-range-val').textContent = String(Math.round(o.range || 0));
   } else if (sel.kind === 'wall') {
     const w = sel.item;
     $('prop-pattern-row').classList.add('hidden');
     $('prop-motion-row').classList.add('hidden');
     $('prop-wall-row').classList.remove('hidden');
+    $('prop-boss-row').classList.add('hidden');
     $('prop-rotate').classList.add('hidden');
-    $('prop-len-val').textContent = String(Math.round(Math.max(w.w, w.h)));
+    $('prop-dup').classList.remove('hidden');
+    $('prop-del').classList.remove('hidden');
+    $('prop-w-val').textContent = String(Math.round(w.w));
+    $('prop-h-val').textContent = String(Math.round(w.h));
+  } else if (sel.kind === 'boss') {
+    const b = sel.item;
+    $('prop-pattern-row').classList.add('hidden');
+    $('prop-motion-row').classList.add('hidden');
+    $('prop-wall-row').classList.add('hidden');
+    $('prop-boss-row').classList.remove('hidden');
+    $('prop-rotate').classList.add('hidden');
+    $('prop-dup').classList.add('hidden');
+    $('prop-del').classList.add('hidden');
+    $('prop-boss-val').textContent = String(Math.round(b.r || 28));
   }
 }
 
@@ -404,16 +422,18 @@ function bindEvents() {
     if (next) openPlay(next, { fromEditor: false });
   });
 
-  // 에디터 상단 버튼
+  // 에디터 상단 & 보조 버튼
   $('btn-ed-back').addEventListener('click', async () => {
     sfx.tap();
     switchView('list');
     await refreshList();
   });
+  $('btn-ed-4floor').addEventListener('click', () => editor.applyFourFloorPreset());
+  $('btn-ed-clear').addEventListener('click', () => editor.clearAllElements());
   $('btn-ed-test').addEventListener('click', () => {
     sfx.tap();
     const draft = editor.getMap();
-    draft.title = $('ed-title').value.trim() || '내 종이 모험';
+    draft.title = $('ed-title').value.trim() || '내 종이 게임';
     state.editorDraft = draft;
     openPlay(draft, { fromEditor: true });
   });
@@ -440,24 +460,33 @@ function bindEvents() {
   $('prop-speed').querySelectorAll('button').forEach((btn) => {
     btn.addEventListener('click', () => {
       sfx.tap();
-      editor.updateSelected({ speed: Number(btn.dataset.val) });
+      const sel = editor.getSelectedItem();
+      const sign = sel && sel.kind === 'obs' && Number(sel.item.speed) < 0 ? -1 : 1;
+      editor.updateSelected({ speed: Number(btn.dataset.val) * sign });
     });
   });
+  $('prop-size-dec').addEventListener('click', () => editor.adjustSelectedSize(-3));
+  $('prop-size-inc').addEventListener('click', () => editor.adjustSelectedSize(3));
+  $('prop-reverse').addEventListener('click', () => editor.reverseSelectedMotion());
   $('prop-range-dec').addEventListener('click', () => {
     const sel = editor.getSelectedItem();
     if (!sel || sel.kind !== 'obs') return;
     sfx.tap();
-    editor.updateSelected({ range: Math.max(16, (sel.item.range || 40) - 12) });
+    editor.updateSelected({ range: Math.max(12, (sel.item.range || 40) - 16) });
   });
   $('prop-range-inc').addEventListener('click', () => {
     const sel = editor.getSelectedItem();
     if (!sel || sel.kind !== 'obs') return;
     sfx.tap();
-    editor.updateSelected({ range: Math.min(140, (sel.item.range || 40) + 12) });
+    editor.updateSelected({ range: Math.min(220, (sel.item.range || 40) + 16) });
   });
+  $('prop-w-dec').addEventListener('click', () => editor.adjustSelectedWallDim('w', -20));
+  $('prop-w-inc').addEventListener('click', () => editor.adjustSelectedWallDim('w', 20));
+  $('prop-h-dec').addEventListener('click', () => editor.adjustSelectedWallDim('h', -20));
+  $('prop-h-inc').addEventListener('click', () => editor.adjustSelectedWallDim('h', 20));
   $('prop-wall-flip').addEventListener('click', () => editor.flipSelectedWall());
-  $('prop-len-dec').addEventListener('click', () => editor.adjustSelectedWallLength(-24));
-  $('prop-len-inc').addEventListener('click', () => editor.adjustSelectedWallLength(24));
+  $('prop-boss-dec').addEventListener('click', () => editor.adjustSelectedSize(-4));
+  $('prop-boss-inc').addEventListener('click', () => editor.adjustSelectedSize(4));
   $('prop-rotate').addEventListener('click', () => editor.rotateSelectedSpike());
   $('prop-dup').addEventListener('click', () => editor.duplicateSelected());
   $('prop-del').addEventListener('click', () => editor.deleteSelected());

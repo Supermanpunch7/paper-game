@@ -1,6 +1,6 @@
 // 맵 저장소 + 공유 링크 인코딩/디코딩 + Vercel API & Graceful Fallback
 
-import { SEED_MAPS } from './maps-seed.js?v=1.1';
+import { SEED_MAPS } from './maps-seed.js?v=1.2';
 
 const KEY_USER_MAPS = 'paper_game_user_maps_v1';
 const KEY_LOCAL_PLAYS = 'paper_game_local_plays_v1';
@@ -72,10 +72,10 @@ export function encodeMapToParam(map) {
     String(map.author || '익명 연필').slice(0, 14),
     [Math.round(map.start.x), Math.round(map.start.y)],
     [Math.round(map.boss.x), Math.round(map.boss.y), Math.round(map.boss.r || 28)],
-    (map.walls || []).slice(0, 24).map((w) => [
+    (map.walls || []).slice(0, 120).map((w) => [
       Math.round(w.x), Math.round(w.y), Math.round(w.w), Math.round(w.h)
     ]),
-    (map.obstacles || []).slice(0, 28).map((o) => [
+    (map.obstacles || []).slice(0, 120).map((o) => [
       Math.max(0, TYPES.indexOf(o.type)),
       Math.round(o.x),
       Math.round(o.y),
@@ -138,25 +138,25 @@ export function decodeMapFromParam(param) {
 export function sanitizeMap(raw) {
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Number(v) || 0));
   const walls = Array.isArray(raw.walls)
-    ? raw.walls.slice(0, 24).map((w, i) => ({
+    ? raw.walls.slice(0, 120).map((w, i) => ({
       id: String(w.id || 'w' + i),
-      x: clamp(w.x, 16, 390),
-      y: clamp(w.y, 18, 560),
-      w: clamp(w.w, 10, 388),
-      h: clamp(w.h, 10, 558)
+      x: clamp(w.x, 16, 396),
+      y: clamp(w.y, 18, 568),
+      w: clamp(w.w, 8, 388),
+      h: clamp(w.h, 8, 558)
     }))
     : [];
 
   const obstacles = Array.isArray(raw.obstacles)
-    ? raw.obstacles.slice(0, 28).map((o, i) => ({
+    ? raw.obstacles.slice(0, 120).map((o, i) => ({
       id: String(o.id || 'o' + i),
       type: TYPES.includes(o.type) ? o.type : 'spike',
-      x: clamp(o.x, 24, 396),
-      y: clamp(o.y, 26, 568),
-      size: clamp(o.size || 17, 12, 26),
+      x: clamp(o.x, 20, 400),
+      y: clamp(o.y, 22, 572),
+      size: clamp(o.size || 17, 10, 46),
       pattern: PATS.includes(o.pattern) ? o.pattern : 'none',
-      range: clamp(o.range || 0, 0, 150),
-      speed: clamp(o.speed || 1.8, -5, 5) || 1.8,
+      range: clamp(o.range || 0, 0, 220),
+      speed: clamp(o.speed || 1.8, -6, 6) || 1.8,
       phase: Number(o.phase) || 0,
       dir: Math.abs(Math.round(Number(o.dir) || 0)) % 4
     }))
@@ -167,14 +167,14 @@ export function sanitizeMap(raw) {
 
   return {
     id: String(raw.id || ''),
-    title: String(raw.title || '내 종이 모험').trim().slice(0, 22) || '내 종이 모험',
+    title: String(raw.title || '내 종이 게임').trim().slice(0, 22) || '내 종이 게임',
     author: String(raw.author || '익명 연필').trim().slice(0, 14) || '익명 연필',
     diff: String(raw.diff || (raw.seed ? '기본' : '유저맵')),
     seed: Boolean(raw.seed),
     plays: Math.max(0, Math.round(Number(raw.plays) || 0)),
     createdAt: Number(raw.createdAt) || Date.now(),
-    start: { x: clamp(st.x, 30, 390), y: clamp(st.y, 32, 562) },
-    boss: { x: clamp(bs.x, 42, 378), y: clamp(bs.y, 44, 550), r: clamp(bs.r || 28, 22, 36) },
+    start: { x: clamp(st.x, 24, 396), y: clamp(st.y, 26, 568) },
+    boss: { x: clamp(bs.x, 28, 392), y: clamp(bs.y, 30, 564), r: clamp(bs.r || 28, 16, 48) },
     walls,
     obstacles
   };

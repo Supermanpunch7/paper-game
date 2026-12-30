@@ -4,7 +4,7 @@ import {
   PAPER_W, PAPER_H, MARGIN_L, MARGIN_R, MARGIN_T, MARGIN_B,
   drawPaperBase, drawWall, drawObstacleTrack, drawObstacle,
   drawStartFlag, drawBoss, drawPlayer, drawParticles, getObstaclePos
-} from './sketch.js';
+} from './sketch.js?v=1.2';
 import { sfx } from './sfx.js';
 
 const PLAYER_WALL_R = 13.5;

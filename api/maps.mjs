@@ -131,25 +131,25 @@ async function dbIncrPlay(id) {
 function sanitizeMap(raw) {
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Number(v) || 0));
   const walls = Array.isArray(raw.walls)
-    ? raw.walls.slice(0, 24).map((w, i) => ({
+    ? raw.walls.slice(0, 120).map((w, i) => ({
       id: String(w.id || 'w' + i).slice(0, 20),
-      x: clamp(w.x, 16, 390),
-      y: clamp(w.y, 18, 560),
-      w: clamp(w.w, 10, 388),
-      h: clamp(w.h, 10, 558)
+      x: clamp(w.x, 16, 396),
+      y: clamp(w.y, 18, 568),
+      w: clamp(w.w, 8, 388),
+      h: clamp(w.h, 8, 558)
     }))
     : [];
 
   const obstacles = Array.isArray(raw.obstacles)
-    ? raw.obstacles.slice(0, 28).map((o, i) => ({
+    ? raw.obstacles.slice(0, 120).map((o, i) => ({
       id: String(o.id || 'o' + i).slice(0, 20),
       type: TYPES.includes(o.type) ? o.type : 'spike',
-      x: clamp(o.x, 24, 396),
-      y: clamp(o.y, 26, 568),
-      size: clamp(o.size || 17, 12, 26),
+      x: clamp(o.x, 20, 400),
+      y: clamp(o.y, 22, 572),
+      size: clamp(o.size || 17, 10, 46),
       pattern: PATS.includes(o.pattern) ? o.pattern : 'none',
-      range: clamp(o.range || 0, 0, 150),
-      speed: clamp(o.speed || 1.8, -5, 5) || 1.8,
+      range: clamp(o.range || 0, 0, 220),
+      speed: clamp(o.speed || 1.8, -6, 6) || 1.8,
       phase: clamp(o.phase || 0, -20, 20),
       dir: Math.abs(Math.round(Number(o.dir) || 0)) % 4
     }))
@@ -163,14 +163,14 @@ function sanitizeMap(raw) {
 
   return {
     id: cleanId,
-    title: String(raw.title || '내 종이 모험').trim().slice(0, 22) || '내 종이 모험',
+    title: String(raw.title || '내 종이 게임').trim().slice(0, 22) || '내 종이 게임',
     author: String(raw.author || '익명 연필').trim().slice(0, 14) || '익명 연필',
     diff: '유저맵',
     seed: false,
     plays: 0,
     createdAt: Date.now(),
-    start: { x: clamp(st.x, 30, 390), y: clamp(st.y, 32, 562) },
-    boss: { x: clamp(bs.x, 42, 378), y: clamp(bs.y, 44, 550), r: clamp(bs.r || 28, 22, 36) },
+    start: { x: clamp(st.x, 24, 396), y: clamp(st.y, 26, 568) },
+    boss: { x: clamp(bs.x, 28, 392), y: clamp(bs.y, 30, 564), r: clamp(bs.r || 28, 16, 48) },
     walls,
     obstacles
   };

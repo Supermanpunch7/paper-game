@@ -10,7 +10,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <link rel="stylesheet" href="./style.css?v=1.1" />
+  <link rel="stylesheet" href="./style.css?v=1.2" />
   <script>
     // 모바일 브라우저 주소창 높이를 뺀 실제 가시 높이를 --app-h 로 고정
     (function () {
@@ -205,12 +205,12 @@
             <div class="tape tape-tr" aria-hidden="true"></div>
             <canvas id="play-canvas"></canvas>
             <div id="play-banner" class="play-banner hidden" role="status"></div>
-            <div id="play-hint" class="play-hint">손가락으로 끌어서 4층 보스까지!</div>
+            <div id="play-hint" class="play-hint">손가락으로 끌어서 보스까지!</div>
           </div>
         </div>
 
         <footer class="play-footer">
-          <div class="footer-note" id="play-footer-note">가시·폭탄에 닿으면 1층 시작점으로!</div>
+          <div class="footer-note" id="play-footer-note">가시·폭탄에 닿으면 시작점으로!</div>
           <div class="footer-actions">
             <button id="btn-sound-play" class="mini-pill" type="button">소리 ON</button>
             <button id="btn-play-return-edit" class="mini-pill yellow hidden" type="button">편집으로 돌아가기</button>
@@ -231,10 +231,17 @@
           </div>
         </header>
 
+        <div class="editor-subbar">
+          <span id="ed-tip" class="ed-sub-tip">종이 위에 자유롭게 그려보세요</span>
+          <div class="ed-quick-btns">
+            <button id="btn-ed-4floor" class="mini-pill" type="button">4층 틀</button>
+            <button id="btn-ed-clear" class="mini-pill" type="button">다 지우기</button>
+          </div>
+        </div>
+
         <div class="stage-area editor-stage">
           <div id="ed-paper-wrap" class="paper-sheet-wrap">
             <canvas id="ed-canvas"></canvas>
-            <div id="ed-tip" class="ed-tip">도구를 고르고 종이를 탭해서 놓으세요</div>
           </div>
         </div>
 
@@ -248,6 +255,12 @@
               <button type="button" data-val="v">상하</button>
               <button type="button" data-val="rot">회전</button>
             </div>
+            <span class="prop-label sm">크기</span>
+            <div class="step-ctrl">
+              <button type="button" id="prop-size-dec">−</button>
+              <span id="prop-size-val">17</span>
+              <button type="button" id="prop-size-inc">+</button>
+            </div>
           </div>
           <div class="props-row" id="prop-motion-row">
             <span class="prop-label">속도</span>
@@ -255,6 +268,7 @@
               <button type="button" data-val="1.0">느림</button>
               <button type="button" data-val="1.8">보통</button>
               <button type="button" data-val="2.9">빠름</button>
+              <button type="button" data-val="4.4">최속</button>
             </div>
             <span class="prop-label sm">범위</span>
             <div class="step-ctrl">
@@ -262,15 +276,29 @@
               <span id="prop-range-val">60</span>
               <button type="button" id="prop-range-inc">+</button>
             </div>
+            <button type="button" id="prop-reverse" class="mini-btn">반전</button>
           </div>
           <div class="props-row hidden" id="prop-wall-row">
-            <span class="prop-label">모양</span>
-            <button type="button" id="prop-wall-flip" class="mini-btn">가로↔세로</button>
-            <span class="prop-label sm">길이</span>
+            <span class="prop-label">가로</span>
             <div class="step-ctrl">
-              <button type="button" id="prop-len-dec">−</button>
-              <span id="prop-len-val">120</span>
-              <button type="button" id="prop-len-inc">+</button>
+              <button type="button" id="prop-w-dec">−</button>
+              <span id="prop-w-val">100</span>
+              <button type="button" id="prop-w-inc">+</button>
+            </div>
+            <span class="prop-label sm">세로</span>
+            <div class="step-ctrl">
+              <button type="button" id="prop-h-dec">−</button>
+              <span id="prop-h-val">12</span>
+              <button type="button" id="prop-h-inc">+</button>
+            </div>
+            <button type="button" id="prop-wall-flip" class="mini-btn">회전</button>
+          </div>
+          <div class="props-row hidden" id="prop-boss-row">
+            <span class="prop-label">보스 크기</span>
+            <div class="step-ctrl">
+              <button type="button" id="prop-boss-dec">−</button>
+              <span id="prop-boss-val">28</span>
+              <button type="button" id="prop-boss-inc">+</button>
             </div>
           </div>
           <div class="props-row props-actions">
@@ -313,7 +341,7 @@
       <!-- ================= 클리어 모달 ================= -->
       <div id="modal-clear" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="clear-heading">
         <div class="modal-card paper-card">
-          <div class="clear-ribbon">4층 보스 격파!</div>
+          <div class="clear-ribbon">보스 격파!</div>
           <h2 id="clear-heading">클리어!</h2>
           <p id="clear-map-name" class="modal-sub"></p>
           <div class="clear-stats">
@@ -371,6 +399,6 @@
     </div>
   </main>
 
-  <script type="module" src="./js/app.js?v=1.1"></script>
+  <script type="module" src="./js/app.js?v=1.2"></script>
 </body>
 </html>

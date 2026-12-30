@@ -568,24 +568,32 @@ button {
   -webkit-user-select: text;
 }
 
-.editor-stage {
-  padding: 8px 10px 6px;
+.editor-subbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px 0;
 }
 
-.ed-tip {
-  position: absolute;
-  left: 50%;
-  top: 6px;
-  transform: translateX(-50%);
-  padding: 3px 10px;
-  border-radius: 99px;
-  background: rgba(43, 26, 20, 0.78);
-  color: #fff6e0;
-  font-size: 11px;
+.ed-sub-tip {
+  font-size: 11.5px;
+  color: #f4dcb6;
   font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
-  pointer-events: none;
-  z-index: 4;
+}
+
+.ed-quick-btns {
+  display: flex;
+  gap: 5px;
+  flex: none;
+}
+
+.editor-stage {
+  padding: 6px 10px 6px;
 }
 
 /* 선택 요소 속성 바 */

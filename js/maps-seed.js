@@ -34,21 +34,22 @@ const LAYOUT_C_WALLS = () => [
   { id: 'w3b', x: 250, y: 154, w: 154, h: 12 }
 ];
 
+export function createFourFloorWalls() {
+  return LAYOUT_A_WALLS();
+}
+
 export function createBlankEditorMap() {
   return {
     id: '',
-    title: '내 종이 모험',
+    title: '내 종이 게임',
     author: '',
     diff: '커스텀',
     createdAt: Date.now(),
     plays: 0,
     start: { x: 58, y: 514 },
     boss: { x: 356, y: 86, r: 28 },
-    walls: LAYOUT_A_WALLS(),
-    obstacles: [
-      { id: 'o1', type: 'spike', x: 210, y: 562, size: 17, pattern: 'none', range: 0, speed: 1.8, phase: 0, dir: 0 },
-      { id: 'o2', type: 'mover', x: 210, y: 88, size: 18, pattern: 'h', range: 70, speed: 1.8, phase: 0, dir: 0 }
-    ]
+    walls: [],
+    obstacles: []
   };
 }
 

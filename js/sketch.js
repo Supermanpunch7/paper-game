@@ -113,25 +113,6 @@ function getPaperTexture() {
   sketchLine(ctx, MARGIN_R, MARGIN_B, MARGIN_L, MARGIN_B, 33, 2.8, INK);
   sketchLine(ctx, MARGIN_L, MARGIN_B, MARGIN_L, MARGIN_T, 44, 2.8, INK);
 
-  // 1F ~ 4F 연필 손글씨 층 표시
-  const labels = [
-    { txt: '1F', y: 558 },
-    { txt: '2F', y: 418 },
-    { txt: '3F', y: 279 },
-    { txt: '4F', y: 140 }
-  ];
-  ctx.save();
-  ctx.font = '900 13px "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
-  ctx.fillStyle = 'rgba(92, 67, 51, 0.52)';
-  for (const lb of labels) {
-    ctx.fillText(lb.txt, MARGIN_L + 6, lb.y);
-  }
-  // 4층 보스 구역 살짝 연필 메모
-  ctx.font = '800 11px "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
-  ctx.fillStyle = 'rgba(180, 62, 42, 0.45)';
-  ctx.fillText('BOSS ZONE', MARGIN_R - 72, MARGIN_T + 16);
-  ctx.restore();
-
   cachedPaper = c;
   return c;
 }
@@ -141,7 +122,7 @@ export function drawPaperBase(ctx, { showGrid = false } = {}) {
 
   if (showGrid) {
     ctx.save();
-    ctx.strokeStyle = 'rgba(95, 130, 175, 0.14)';
+    ctx.strokeStyle = 'rgba(95, 130, 175, 0.13)';
     ctx.lineWidth = 1;
     for (let x = MARGIN_L + 20; x < MARGIN_R; x += 20) {
       ctx.beginPath();
@@ -153,16 +134,6 @@ export function drawPaperBase(ctx, { showGrid = false } = {}) {
       ctx.beginPath();
       ctx.moveTo(MARGIN_L, y);
       ctx.lineTo(MARGIN_R, y);
-      ctx.stroke();
-    }
-    // 4층 가이드 점선
-    ctx.setLineDash([5, 5]);
-    ctx.strokeStyle = 'rgba(180, 110, 48, 0.34)';
-    ctx.lineWidth = 1.4;
-    for (const fy of FLOOR_YS) {
-      ctx.beginPath();
-      ctx.moveTo(MARGIN_L, fy);
-      ctx.lineTo(MARGIN_R, fy);
       ctx.stroke();
     }
     ctx.restore();
