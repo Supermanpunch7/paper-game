@@ -768,3 +768,9 @@ button {
 
 
 
+
+.version-note { margin-top: 10px; text-align: center; }
+
+/* 좁은 폰: 제목이 꺾이거나 버전이 버튼에 가리지 않도록 */
+.brand-text h1 { white-space: nowrap; }
+@media (max-width: 385px) { #view-list .brand-badge { display: none; } }

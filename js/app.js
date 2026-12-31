@@ -1,18 +1,18 @@
 // 종이게임 스튜디오 메인 컨트롤러 (맵 목록 / 플레이 / 스튜디오 에디터 / 종이색 / 규칙 / AI 자동 배치 / 공유)
 
-import { createBlankEditorMap } from './maps-seed.js?v=2.4';
-import { renderThumbnail, PAPER_THEMES, getTheme, EMOTE_LIST } from './sketch.js?v=2.4';
-import { GameEngine } from './engine.js?v=2.4';
-import { MapEditor } from './editor.js?v=2.4';
-import { generateAiMap, aiAutoPopulate } from './ai-builder.js?v=2.4';
-import { RoomClient } from './multi.js?v=2.4';
-import { NotifyCenter } from './notify.js?v=2.4';
-import { sfx } from './sfx.js?v=2.4';
+import { createBlankEditorMap } from './maps-seed.js?v=2.5';
+import { renderThumbnail, PAPER_THEMES, getTheme, EMOTE_LIST } from './sketch.js?v=2.5';
+import { GameEngine } from './engine.js?v=2.5';
+import { MapEditor } from './editor.js?v=2.5';
+import { generateAiMap, aiAutoPopulate } from './ai-builder.js?v=2.5';
+import { RoomClient } from './multi.js?v=2.5';
+import { NotifyCenter } from './notify.js?v=2.5';
+import { sfx } from './sfx.js?v=2.5';
 import {
   fetchAllMaps, loadMapFromUrl, publishMap, recordPlay, sanitizeMap,
   buildShareUrl, getMyMapIds, getSavedAuthor, setSavedAuthor,
   saveDraft, loadDraft, clearDraft
-} from './store.js?v=2.4';
+} from './store.js?v=2.5';
 
 const $ = (id) => document.getElementById(id);
 
@@ -1191,6 +1191,9 @@ function bindEvents() {
 }
 
 async function boot() {
+  // 버전은 이 파일을 불러온 주소(?v=)에서 읽어 항상 실제 실행 중인 버전을 표시
+  const version = new URL(import.meta.url).searchParams.get('v') || '';
+  document.querySelectorAll('.app-version').forEach((el) => { el.textContent = version ? `v${version}` : ''; });
   document.addEventListener('visibilitychange', () => { if (document.hidden) keepDraft(); });
   window.addEventListener('pagehide', keepDraft);
   syncSoundUi();

@@ -3,10 +3,24 @@
 const KEY_NOTIFS = 'paper_game_notifs_v1';
 const KEY_NOTIFY_ON = 'paper_game_notify_on_v1';
 
+// 설치·테스트 같은 확인용 알림은 잠깐 보여주기만 하고 내역에는 쌓지 않음
+const isSystem = (it) => /^종이게임 (설치 완료|알림바 테스트|알림 켜짐)/.test(it.title || '');
+
+// 같은 내용은 가장 최근 것 하나만 남김
+function tidy(list) {
+  const seen = new Set();
+  return list.filter((it) => {
+    const key = `${it.title}|${it.body}`;
+    if (isSystem(it) || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 20);
+}
+
 function readNotifs() {
   try {
     const raw = localStorage.getItem(KEY_NOTIFS);
-    return raw ? JSON.parse(raw) : [];
+    return raw ? tidy(JSON.parse(raw)) : [];
   } catch {
     return [];
   }
@@ -176,10 +190,12 @@ export class NotifyCenter {
       url,
       at: Date.now()
     };
-    this.items = [item, ...this.items].slice(0, 20);
-    saveNotifs(this.items);
-    this.unread += 1;
-    this.onUnread(this.unread);
+    if (!isSystem(item)) {
+      this.items = tidy([item, ...this.items]);
+      saveNotifs(this.items);
+      this.unread += 1;
+      this.onUnread(this.unread);
+    }
 
     // 1. 인앱 상단 알림바 표시
     this.onBar(item);
@@ -191,8 +207,8 @@ export class NotifyCenter {
         if (reg && reg.showNotification) {
           await reg.showNotification(title, {
             body,
-            icon: './icon-192.png?v=2.4',
-            badge: './badge-96.png?v=2.4',
+            icon: './icon-192.png?v=2.5',
+            badge: './badge-96.png?v=2.5',
             tag,
             renotify: true,
             vibrate: [80, 50, 80],
