@@ -9,8 +9,8 @@ import {
   drawObstacleTrack, drawObstacle, drawBullet, drawGimmick,
   drawStartFlag, drawBoss, drawPlayer, drawSkillRing, drawParticles, getObstaclePos,
   drawPeerAvatar, drawSpeechBubble, drawEnemy, drawHeroShot
-} from './sketch.js?v=2.12';
-import { sfx } from './sfx.js?v=2.12';
+} from './sketch.js?v=2.13';
+import { sfx } from './sfx.js?v=2.13';
 
 const PLAYER_WALL_R = 13;
 const PLAYER_HIT_R = 10;

@@ -1,18 +1,18 @@
 // 종이게임 스튜디오 메인 컨트롤러 (맵 목록 / 플레이 / 스튜디오 에디터 / 종이색 / 규칙 / AI 자동 배치 / 공유)
 
-import { createBlankEditorMap } from './maps-seed.js?v=2.12';
-import { renderThumbnail, PAPER_THEMES, getTheme, EMOTE_LIST } from './sketch.js?v=2.12';
-import { GameEngine } from './engine.js?v=2.12';
-import { MapEditor } from './editor.js?v=2.12';
-import { generateAiMap, aiAutoPopulate } from './ai-builder.js?v=2.12';
-import { RoomClient, resolveRoomMap, MAX_ROOM_PLAYERS } from './multi.js?v=2.12';
-import { NotifyCenter } from './notify.js?v=2.12';
-import { sfx } from './sfx.js?v=2.12';
+import { createBlankEditorMap } from './maps-seed.js?v=2.13';
+import { renderThumbnail, PAPER_THEMES, getTheme, EMOTE_LIST } from './sketch.js?v=2.13';
+import { GameEngine } from './engine.js?v=2.13';
+import { MapEditor } from './editor.js?v=2.13';
+import { generateAiMap, aiAutoPopulate } from './ai-builder.js?v=2.13';
+import { RoomClient, resolveRoomMap, MAX_ROOM_PLAYERS } from './multi.js?v=2.13';
+import { NotifyCenter } from './notify.js?v=2.13';
+import { sfx } from './sfx.js?v=2.13';
 import {
   fetchAllMaps, loadMapFromUrl, publishMap, recordPlay, sanitizeMap,
   buildShareUrl, getMyMapIds, getSavedAuthor, setSavedAuthor,
   saveDraft, loadDraft, clearDraft
-} from './store.js?v=2.12';
+} from './store.js?v=2.13';
 
 const $ = (id) => document.getElementById(id);
 
@@ -1459,14 +1459,11 @@ function bindEvents() {
     }
   });
 
-  // 친구 초대 / 같이하기 방 모달 (5세도 쉬운 숫자패드 기본, 설정은 1탭 펼치기)
+  // 친구 초대 / 같이하기 모달 (방 번호 크게 + 초대 설정 바로 표시)
   const openInviteModal = async () => {
     if (!state.currentMap) return;
     sfx.tap();
     $('invite-nick-input').value = room.name;
-    $('invite-join-input').value = '';
-    $('invite-more-panel').classList.add('hidden');
-    $('btn-invite-more').setAttribute('aria-expanded', 'false');
     $('modal-invite').classList.remove('hidden');
     if (!room.code) {
       $('invite-room-code').textContent = '생성중';
@@ -1479,14 +1476,7 @@ function bindEvents() {
   };
   $('btn-play-invite').addEventListener('click', openInviteModal);
 
-  $('btn-invite-more').addEventListener('click', () => {
-    sfx.tap();
-    const panel = $('invite-more-panel');
-    const open = panel.classList.toggle('hidden') === false;
-    $('btn-invite-more').setAttribute('aria-expanded', String(open));
-  });
-
-  // 큼직한 1~9·0·⌫ 숫자 키패드 공통 연결 (친구초대 모달 & 방입장 모달 모두 지원)
+  // 큼직한 1~9·0·⌫ 숫자 키패드 연결 (홈 방입장 모달 전용)
   document.querySelectorAll('.numpad-grid[data-numpad-for]').forEach((grid) => {
     const input = $(grid.dataset.numpadFor);
     if (!input) return;
@@ -1505,7 +1495,6 @@ function bindEvents() {
       });
     });
   });
-  $('btn-invite-clear-num').addEventListener('click', () => { sfx.tap(); $('invite-join-input').value = ''; });
   $('btn-join-clear-num').addEventListener('click', () => { sfx.tap(); $('join-code-input').value = ''; });
 
   $('invite-nick-input').addEventListener('change', (e) => {
@@ -1587,17 +1576,6 @@ function bindEvents() {
       }
     }
   };
-
-  $('btn-invite-join-go').addEventListener('click', () => {
-    sfx.tap();
-    joinByRoomCode($('invite-join-input').value, $('btn-invite-join-go'));
-  });
-  $('invite-join-input').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      joinByRoomCode($('invite-join-input').value, $('btn-invite-join-go'));
-    }
-  });
 
   const copyInviteLink = async (useNative = false) => {
     const url = $('invite-url-input').value;

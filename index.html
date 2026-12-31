@@ -6,17 +6,17 @@
   <title>종이게임 — 내 손으로 만드는 종이 게임 스튜디오</title>
   <meta name="description" content="흰 종이 위에 연필로 그린 듯한 나만의 게임을 만들고 링크로 친구에게 바로 공유해 보세요! 점프 오비·미로·탄막 생존·AI 자동 배치 지원." />
   <meta name="theme-color" content="#3b2414" />
-  <link rel="icon" href="./icon-192.png?v=2.12" type="image/png" sizes="192x192" />
-  <link rel="apple-touch-icon" href="./icon-192.png?v=2.12" sizes="192x192" />
-  <link rel="manifest" href="./manifest.webmanifest?v=2.12" />
+  <link rel="icon" href="./icon-192.png?v=2.13" type="image/png" sizes="192x192" />
+  <link rel="apple-touch-icon" href="./icon-192.png?v=2.13" sizes="192x192" />
+  <link rel="manifest" href="./manifest.webmanifest?v=2.13" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <link rel="stylesheet" href="./style.css?v=2.12" />
+  <link rel="stylesheet" href="./style.css?v=2.13" />
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('./sw.js?v=2.12').catch(function () {});
+        navigator.serviceWorker.register('./sw.js?v=2.13').catch(function () {});
       });
     }
   </script>
@@ -231,7 +231,7 @@
       <section id="view-list" class="view active" aria-label="종이게임 맵 목록">
         <header class="list-header wood-bar">
           <div class="brand-wrap">
-            <img src="./icon-192.png?v=2.12" alt="종이게임" class="brand-badge" style="padding:0;object-fit:cover;" />
+            <img src="./icon-192.png?v=2.13" alt="종이게임" class="brand-badge" style="padding:0;object-fit:cover;" />
             <div class="brand-text">
               <h1>종이게임</h1>
               <p>스튜디오 <span class="app-version"></span></p>
@@ -660,45 +660,22 @@
         </div>
       </div>
 
-      <!-- ================= 친구 초대 / 같이하기 모달 (세로 꽉 차는 큼직한 숫자 키패드) ================= -->
-      <div id="modal-invite" class="modal modal-numpad hidden" role="dialog" aria-modal="true" aria-labelledby="invite-heading">
-        <div class="modal-card paper-card numpad-modal-card">
-          <div class="invite-top-strip">
-            <button id="btn-copy-code" class="invite-my-code-chip" type="button" title="눌러서 방 번호 복사">
-              <span>내 방</span>
-              <b id="invite-room-code">----</b>
-            </button>
-            <div class="invite-top-actions">
-              <button id="btn-invite-more" class="btn paper sm" type="button" aria-expanded="false">설정</button>
-              <button id="btn-invite-close" class="btn paper sm" type="button" aria-label="닫기">✕</button>
-            </div>
+      <!-- ================= 친구 초대 / 같이하기 모달 (방 번호 크게 + 친구 초대 바로 표시) ================= -->
+      <div id="modal-invite" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="invite-heading">
+        <div class="modal-card paper-card invite-only-card">
+          <div class="invite-only-head">
+            <h2 id="invite-heading" class="invite-only-title">친구 초대</h2>
+            <button id="btn-invite-close" class="btn paper sm invite-close-btn" type="button" aria-label="닫기">✕</button>
           </div>
-          <h2 id="invite-heading" class="numpad-title">친구 방 숫자 넣기</h2>
 
-          <div class="numpad-layout">
-            <div class="numpad-top">
-              <input id="invite-join-input" class="numpad-display" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="0000" autocomplete="off" aria-label="친구 방 번호 4자리" />
-              <button id="btn-invite-join-go" class="btn yellow numpad-go" type="button">접속!</button>
-            </div>
-            <div class="numpad-grid" data-numpad-for="invite-join-input">
-              <button type="button" class="numpad-key" data-digit="1">1</button>
-              <button type="button" class="numpad-key" data-digit="2">2</button>
-              <button type="button" class="numpad-key" data-digit="3">3</button>
-              <button type="button" class="numpad-key" data-digit="4">4</button>
-              <button type="button" class="numpad-key" data-digit="5">5</button>
-              <button type="button" class="numpad-key" data-digit="6">6</button>
-              <button type="button" class="numpad-key" data-digit="7">7</button>
-              <button type="button" class="numpad-key" data-digit="8">8</button>
-              <button type="button" class="numpad-key" data-digit="9">9</button>
-              <button id="btn-invite-clear-num" type="button" class="numpad-key clear">다시</button>
-              <button type="button" class="numpad-key" data-digit="0">0</button>
-              <button type="button" class="numpad-key bs" data-act="bs" aria-label="지우기">⌫</button>
-            </div>
-          </div>
+          <button id="btn-copy-code" class="invite-big-code-box" type="button" title="눌러서 방 번호 복사">
+            <span class="invite-big-code-lbl">내 방 번호 (눌러서 복사)</span>
+            <b id="invite-room-code" class="invite-big-code-num">----</b>
+          </button>
 
           <div class="peer-list" id="invite-peer-list"></div>
 
-          <div id="invite-more-panel" class="invite-more-panel hidden">
+          <div class="invite-only-body">
             <div class="field-wrap">
               <label id="invite-limit-label">최대 인원 제한 (방장 설정 · 2~7명)</label>
               <div class="seg-group full" id="invite-max-players">
@@ -798,7 +775,7 @@
 
       <!-- 상단 인앱 알림바 -->
       <button id="notif-bar" class="notif-bar hidden" type="button" aria-live="polite">
-        <img src="./icon-192.png?v=2.12" alt="" class="notif-bar-icon" />
+        <img src="./icon-192.png?v=2.13" alt="" class="notif-bar-icon" />
         <div class="notif-bar-body">
           <strong id="notif-bar-title">종이게임</strong>
           <span id="notif-bar-msg">새 알림이 도착했어요</span>
@@ -810,6 +787,6 @@
     </div>
   </main>
 
-  <script type="module" src="./js/app.js?v=2.12"></script>
+  <script type="module" src="./js/app.js?v=2.13"></script>
 </body>
 </html>
