@@ -9,8 +9,8 @@ import {
   drawObstacleTrack, drawObstacle, drawBullet, drawGimmick,
   drawStartFlag, drawBoss, drawPlayer, drawSkillRing, drawParticles, getObstaclePos,
   drawPeerAvatar, drawSpeechBubble, drawEnemy, drawHeroShot
-} from './sketch.js?v=2.16';
-import { sfx } from './sfx.js?v=2.16';
+} from './sketch.js?v=2.17';
+import { sfx } from './sfx.js?v=2.17';
 
 const PLAYER_WALL_R = 13;
 const PLAYER_HIT_R = 10;
@@ -150,7 +150,7 @@ export class GameEngine {
   _resolveBossMaxHp(map) {
     if (!map || !map.boss) return 1;
     const raw = Number(map.boss.hp) || 1;
-    return raw > 1 ? raw : 10;
+    return raw > 1 ? raw : 6;
   }
 
   // 멀티플레이 방에서 동기화된 보스 HP·격파 상태 반영 (모든 플레이어가 정확히 같은 에너지와 죽는 순간을 공유!)
@@ -294,10 +294,12 @@ export class GameEngine {
       if (bp && Math.hypot(bp.x - px, bp.y - py) <= radius + br) {
         this.bossHitFlash = 0.16;
         this._spawnBurst(bp.x, bp.y, 'coin');
-        if (this.isMultiRoom) {
-          this.onBossDamage({ dmg: 2, x: bp.x, y: bp.y });
-        } else {
-          this.bossHp = Math.max(0, Math.round((this.bossHp - 2) * 10) / 10);
+        const dmg = 4;
+        const handled = this.isMultiRoom
+          ? this.onBossDamage({ dmg, x: bp.x, y: bp.y, maxHp: this.bossMaxHp, curHp: this.bossHp })
+          : false;
+        if (!handled) {
+          this.bossHp = Math.max(0, Math.round((this.bossHp - dmg) * 10) / 10);
           if (this.bossHp <= 0) this._finishRaidBoss(this.myName || '');
         }
       }
@@ -1081,7 +1083,7 @@ export class GameEngine {
         this.pendingDy = 0;
 
         if ((this.bossBumpCd || 0) <= 0) {
-          this.bossBumpCd = 0.36;
+          this.bossBumpCd = 0.26;
           this.bossHitFlash = 0.16;
           this.shake = 5.5;
           sfx.pushBump();
@@ -1089,16 +1091,17 @@ export class GameEngine {
           const cy = bp.y + uy * br;
           this.skillRings.push({ x: cx, y: cy, r0: 6, r1: 42, life: 0.24, maxLife: 0.24, color: '#ffca28', fill: '#ff7a45', lw: 4.5 });
           this._spawnBurst(cx, cy, 'coin');
-          const dmg = 2;
-          if (this.isMultiRoom) {
-            this.onBossDamage({ dmg, x: cx, y: cy });
-          } else {
+          const dmg = 3;
+          const handled = this.isMultiRoom
+            ? this.onBossDamage({ dmg, x: cx, y: cy, maxHp: this.bossMaxHp, curHp: this.bossHp })
+            : false;
+          if (!handled) {
             this.bossHp = Math.max(0, Math.round((this.bossHp - dmg) * 10) / 10);
             if (this.bossHp <= 0) {
               this._finishRaidBoss(this.myName || '');
               return true;
             }
-            this.onBanner(`밀기 타격! 보스 HP ${Math.ceil(this.bossHp)}/${this.bossMaxHp}`);
+            this.onBanner(`밀기 타격! -${dmg} (보스 HP ${Math.ceil(this.bossHp)}/${this.bossMaxHp})`);
             this._emitHud();
           }
         }
@@ -1359,11 +1362,12 @@ export class GameEngine {
           hit = true;
           this.bossHitFlash = 0.14;
           this._spawnBurst(b.x, b.y, 'coin');
-          if (this.isMultiRoom) {
-            if (!b.fromMapAlly || this.isBossAuth) {
-              this.onBossDamage({ dmg: b.dmg, x: b.x, y: b.y });
-            }
-          } else {
+          const handled = this.isMultiRoom
+            ? ((!b.fromMapAlly || this.isBossAuth)
+              ? this.onBossDamage({ dmg: b.dmg, x: b.x, y: b.y, maxHp: this.bossMaxHp, curHp: this.bossHp })
+              : true)
+            : false;
+          if (!handled) {
             this.bossHp = Math.max(0, Math.round((this.bossHp - b.dmg) * 10) / 10);
             if (this.bossHp <= 0) {
               this._finishRaidBoss(this.myName || '');

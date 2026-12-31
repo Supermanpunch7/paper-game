@@ -1,6 +1,6 @@
 // 맵 저장소 + v2 공유 링크 인코딩/디코딩(v1 하위호환) + Vercel API & Graceful Fallback
 
-import { SEED_MAPS } from './maps-seed.js?v=2.16';
+import { SEED_MAPS } from './maps-seed.js?v=2.17';
 
 const KEY_USER_MAPS = 'paper_game_user_maps_v2';
 const KEY_LOCAL_PLAYS = 'paper_game_local_plays_v1';

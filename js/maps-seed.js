@@ -1,7 +1,7 @@
 // 모바일 풀스크린(390x660) 기본 모험 맵 10개 + 백지 에디터 템플릿
 // 기본 종이는 깨끗한 흰 종이(white), 다양한 종이 색과 물리·기믹(점프 오비, 포탈, 대포, 열쇠/문, 코인, 생존, 우주)까지 체험 가능!
 
-import { UMS_MAPS } from './ums-maps.js?v=2.16';
+import { UMS_MAPS } from './ums-maps.js?v=2.17';
 
 export function createFourFloorWalls() {
   return [

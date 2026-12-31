@@ -1,4 +1,4 @@
-// 종이게임 실시간 멀티플레이 방 클라이언트 (v2.16)
+// 종이게임 실시간 멀티플레이 방 클라이언트 (v2.17)
 // - 4자리 숫자 방 코드만으로 서로 다른 폰(SKT/KT/LGU+/Wi-Fi) 즉시 실시간 연결!
 // - 방장 최대 인원 제한 설정 (2~7명) + 정원 초과 자동 차단
 // - 모든 접속 친구 실시간 위치 보간·이모티콘·밀기·특기 파동 동기화
@@ -7,7 +7,7 @@
 //   2) Vercel /api/room (Vercel 배포·로컬 서버 환경 병행 지원)
 //   3) BroadcastChannel (같은 기기 탭 간 오프라인 폴백)
 
-import { encodeMapToParam, decodeMapFromParam, sanitizeMap } from './store.js?v=2.16';
+import { encodeMapToParam, decodeMapFromParam, sanitizeMap } from './store.js?v=2.17';
 
 const KEY_PID = 'paper_game_pid_v1';
 const KEY_NAME = 'paper_game_nick_v1';
@@ -524,11 +524,26 @@ export class RoomClient {
     });
   }
 
-  reportBossDamage({ dmg, x, y } = {}) {
-    if (!this.code || !this.bossState || this.bossState.dead) return;
+  reportBossDamage({ dmg, x, y, maxHp, curHp } = {}) {
+    if (!this.code) return false;
+    const safeDmg = Math.max(0.5, Math.min(25, Math.round((Number(dmg) || 0) * 10) / 10));
+    if (!this.bossState && Number(maxHp) > 0) {
+      this.bossState = {
+        mapId: this.map ? (this.map.id || '') : '',
+        gen: 1,
+        seq: 0,
+        maxHp: Math.max(1, Number(maxHp)),
+        hp: Math.max(0, Number(curHp !== undefined ? curHp : maxHp)),
+        dead: false,
+        killerName: '',
+        at: Date.now()
+      };
+    }
+    if (!this.bossState) return false;
+    if (this.bossState.dead) return true;
     if (this.isBossAuthority()) {
-      this._applyAuthoritativeBossDamage({ dmg, x, y, byName: this.name });
-      return;
+      this._applyAuthoritativeBossDamage({ dmg: safeDmg, x, y, byName: this.name });
+      return true;
     }
     const payload = {
       t: 'boss_dmg',
@@ -538,7 +553,7 @@ export class RoomClient {
       name: this.name,
       mapId: this.bossState.mapId,
       gen: this.bossState.gen,
-      dmg: Math.max(0.1, Math.min(25, Math.round((Number(dmg) || 0) * 10) / 10)),
+      dmg: safeDmg,
       x: Math.round(Number(x) || 0),
       y: Math.round(Number(y) || 0)
     };
@@ -552,6 +567,7 @@ export class RoomClient {
         body: JSON.stringify({ code: this.code, event: payload })
       }, 1200).catch(() => {});
     }
+    return true;
   }
 
   resetRaidBoss() {

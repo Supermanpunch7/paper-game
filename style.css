@@ -384,7 +384,7 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 10px 7px;
+  padding: 5px 10px 6px;
   background: linear-gradient(180deg, #53341d 0%, #3d2412 100%);
   border-bottom: 2.2px solid var(--ink);
 }
@@ -392,20 +392,21 @@ button {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 4px;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px 8px;
 }
 .play-stats-top {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
-  font-size: 14px;
+  gap: 4px;
+  font-size: 13.5px;
   font-weight: 900;
   color: #fff3d6;
   line-height: 1.1;
+  white-space: nowrap;
   text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
 }
 .play-stats-top i {
