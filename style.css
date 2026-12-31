@@ -942,13 +942,22 @@ button {
 }
 
 /* ================= 5세도 쉬운 친구초대·방입장 숫자 키패드 ================= */
+.modal-numpad {
+  padding: 10px;
+}
 .numpad-modal-card {
-  max-width: 366px;
-  padding: 13px 13px 14px;
-  border-radius: 20px;
+  width: 100%;
+  max-width: 420px;
+  height: calc(100% - 6px);
+  max-height: 840px;
+  padding: 14px 14px 16px;
+  border-radius: 22px;
   border-width: 3px;
+  display: flex;
+  flex-direction: column;
 }
 .invite-top-strip {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1010,32 +1019,35 @@ button {
   height: 22px;
 }
 .numpad-title {
-  font-size: 17px !important;
+  flex: none;
+  font-size: 20px !important;
   margin-bottom: 10px;
 }
 .numpad-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 182px;
-  gap: 10px;
-  align-items: stretch;
-}
-.numpad-left {
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  gap: 8px;
+  gap: 12px;
+}
+.numpad-top {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 122px;
+  gap: 9px;
+  align-items: stretch;
 }
 .numpad-display {
   width: 100%;
-  height: 58px;
-  padding: 0 6px;
-  border: 3px solid var(--ink);
-  border-radius: 14px;
+  height: 70px;
+  padding: 0 8px;
+  border: 3.2px solid var(--ink);
+  border-radius: 16px;
   background: #fffdf4;
   color: var(--ink);
-  font-size: 28px;
+  font-size: 38px;
   font-weight: 900;
-  letter-spacing: 5px;
+  letter-spacing: 8px;
   text-align: center;
   box-shadow: inset 0 3px 0 rgba(43, 26, 20, 0.08);
   user-select: text;
@@ -1043,64 +1055,68 @@ button {
 }
 .numpad-display::placeholder {
   color: #ccc2b0;
-  letter-spacing: 4px;
+  letter-spacing: 6px;
 }
 .numpad-go {
-  min-height: 58px;
-  font-size: 21px;
-  border-radius: 15px;
-  border-width: 3px;
-  box-shadow: inset 0 -4px 0 var(--sun-dk), 0 3px 0 var(--ink);
+  min-height: 70px;
+  font-size: 24px;
+  border-radius: 16px;
+  border-width: 3.2px;
+  box-shadow: inset 0 -4.5px 0 var(--sun-dk), 0 3px 0 var(--ink);
 }
 .numpad-go:active {
   transform: translateY(3px);
 }
-.numpad-clear {
-  align-self: center;
-  padding: 5px 12px;
-  font-size: 12px;
-}
 .numpad-grid {
+  flex: 1 1 auto;
+  min-height: 260px;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  grid-template-rows: repeat(4, minmax(60px, 1fr));
+  gap: 9px;
 }
 .numpad-key {
-  height: 48px;
-  border: 2.5px solid var(--ink);
-  border-radius: 13px;
+  width: 100%;
+  height: 100%;
+  min-height: 60px;
+  border: 2.8px solid var(--ink);
+  border-radius: 16px;
   background: #fffdf7;
   color: var(--ink);
-  font-size: 22px;
+  font-size: 34px;
   font-weight: 900;
-  box-shadow: inset 0 -3.5px 0 #ded6c6, 0 2px 0 var(--ink);
+  box-shadow: inset 0 -4.5px 0 #ded6c6, 0 2.5px 0 var(--ink);
   display: grid;
   place-items: center;
   cursor: pointer;
 }
 .numpad-key:active {
-  transform: translateY(2px);
+  transform: translateY(2.5px);
   background: var(--sun);
   box-shadow: inset 0 -1px 0 var(--sun-dk), 0 0 0 var(--ink);
 }
-.numpad-key.zero {
-  grid-column: span 2;
+.numpad-key.clear {
+  background: #f5ebe0;
+  font-size: 20px;
 }
 .numpad-key.bs {
   background: #f5ebe0;
-  font-size: 19px;
+  font-size: 28px;
 }
 .invite-more-panel {
+  flex: none;
   margin-top: 10px;
   padding-top: 8px;
   border-top: 2px dashed rgba(43, 26, 20, 0.18);
   text-align: left;
 }
 @media (max-width: 355px) {
-  .numpad-layout {
-    grid-template-columns: minmax(0, 1fr) 162px;
+  .numpad-top {
+    grid-template-columns: minmax(0, 1fr) 104px;
     gap: 7px;
   }
-  .numpad-key { height: 44px; font-size: 20px; }
-  .numpad-display { font-size: 24px; letter-spacing: 3px; }
+  .numpad-display { height: 62px; font-size: 32px; letter-spacing: 5px; }
+  .numpad-go { min-height: 62px; font-size: 21px; }
+  .numpad-key { font-size: 28px; }
+  .numpad-key.clear { font-size: 17px; }
 }

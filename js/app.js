@@ -1,18 +1,18 @@
 // 종이게임 스튜디오 메인 컨트롤러 (맵 목록 / 플레이 / 스튜디오 에디터 / 종이색 / 규칙 / AI 자동 배치 / 공유)
 
-import { createBlankEditorMap } from './maps-seed.js?v=2.10';
-import { renderThumbnail, PAPER_THEMES, getTheme, EMOTE_LIST } from './sketch.js?v=2.10';
-import { GameEngine } from './engine.js?v=2.10';
-import { MapEditor } from './editor.js?v=2.10';
-import { generateAiMap, aiAutoPopulate } from './ai-builder.js?v=2.10';
-import { RoomClient, resolveRoomMap, MAX_ROOM_PLAYERS } from './multi.js?v=2.10';
-import { NotifyCenter } from './notify.js?v=2.10';
-import { sfx } from './sfx.js?v=2.10';
+import { createBlankEditorMap } from './maps-seed.js?v=2.11';
+import { renderThumbnail, PAPER_THEMES, getTheme, EMOTE_LIST } from './sketch.js?v=2.11';
+import { GameEngine } from './engine.js?v=2.11';
+import { MapEditor } from './editor.js?v=2.11';
+import { generateAiMap, aiAutoPopulate } from './ai-builder.js?v=2.11';
+import { RoomClient, resolveRoomMap, MAX_ROOM_PLAYERS } from './multi.js?v=2.11';
+import { NotifyCenter } from './notify.js?v=2.11';
+import { sfx } from './sfx.js?v=2.11';
 import {
   fetchAllMaps, loadMapFromUrl, publishMap, recordPlay, sanitizeMap,
   buildShareUrl, getMyMapIds, getSavedAuthor, setSavedAuthor,
   saveDraft, loadDraft, clearDraft
-} from './store.js?v=2.10';
+} from './store.js?v=2.11';
 
 const $ = (id) => document.getElementById(id);
 
@@ -1490,7 +1490,7 @@ function bindEvents() {
   document.querySelectorAll('.numpad-grid[data-numpad-for]').forEach((grid) => {
     const input = $(grid.dataset.numpadFor);
     if (!input) return;
-    grid.querySelectorAll('.numpad-key').forEach((keyBtn) => {
+    grid.querySelectorAll('.numpad-key[data-digit], .numpad-key[data-act]').forEach((keyBtn) => {
       keyBtn.addEventListener('click', () => {
         sfx.tap();
         const cur = String(input.value || '').replace(/[^0-9]/g, '').slice(0, 4);
