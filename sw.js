@@ -1,13 +1,13 @@
 // 종이게임 PWA Service Worker — 앱 설치 + 폰 알림바(Web Push & 로컬 알림) + 배지 + Network-First 자동 최신화
-const APP_BUILD = 'v2.11';
+const APP_BUILD = 'v2.12';
 const CACHE_NAME = `paper-game-cache-${APP_BUILD}`;
 const PRECACHE = [
   './',
   './index.html',
-  './manifest.webmanifest?v=2.11',
-  './icon-192.png?v=2.11',
-  './icon-512.png?v=2.11',
-  './badge-96.png?v=2.11'
+  './manifest.webmanifest?v=2.12',
+  './icon-192.png?v=2.12',
+  './icon-512.png?v=2.12',
+  './badge-96.png?v=2.12'
 ];
 
 self.addEventListener('install', (event) => {
@@ -54,8 +54,8 @@ async function showOsNotification({ title, body, url, tag }) {
   }
   await self.registration.showNotification(title || '종이게임', {
     body: body || '새로운 소식이 도착했어요!',
-    icon: './icon-192.png?v=2.11',
-    badge: './badge-96.png?v=2.11',
+    icon: './icon-192.png?v=2.12',
+    badge: './badge-96.png?v=2.12',
     tag: tag || 'paper-game',
     renotify: true,
     vibrate: [80, 50, 80],

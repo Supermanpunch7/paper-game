@@ -6,17 +6,17 @@
   <title>종이게임 — 내 손으로 만드는 종이 게임 스튜디오</title>
   <meta name="description" content="흰 종이 위에 연필로 그린 듯한 나만의 게임을 만들고 링크로 친구에게 바로 공유해 보세요! 점프 오비·미로·탄막 생존·AI 자동 배치 지원." />
   <meta name="theme-color" content="#3b2414" />
-  <link rel="icon" href="./icon-192.png?v=2.11" type="image/png" sizes="192x192" />
-  <link rel="apple-touch-icon" href="./icon-192.png?v=2.11" sizes="192x192" />
-  <link rel="manifest" href="./manifest.webmanifest?v=2.11" />
+  <link rel="icon" href="./icon-192.png?v=2.12" type="image/png" sizes="192x192" />
+  <link rel="apple-touch-icon" href="./icon-192.png?v=2.12" sizes="192x192" />
+  <link rel="manifest" href="./manifest.webmanifest?v=2.12" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <link rel="stylesheet" href="./style.css?v=2.11" />
+  <link rel="stylesheet" href="./style.css?v=2.12" />
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('./sw.js?v=2.11').catch(function () {});
+        navigator.serviceWorker.register('./sw.js?v=2.12').catch(function () {});
       });
     }
   </script>
@@ -231,7 +231,7 @@
       <section id="view-list" class="view active" aria-label="종이게임 맵 목록">
         <header class="list-header wood-bar">
           <div class="brand-wrap">
-            <img src="./icon-192.png?v=2.11" alt="종이게임" class="brand-badge" style="padding:0;object-fit:cover;" />
+            <img src="./icon-192.png?v=2.12" alt="종이게임" class="brand-badge" style="padding:0;object-fit:cover;" />
             <div class="brand-text">
               <h1>종이게임</h1>
               <p>스튜디오 <span class="app-version"></span></p>
@@ -279,14 +279,6 @@
           </button>
           <div class="hud-center">
             <div id="play-title" class="hud-title">맵 제목</div>
-            <div class="hud-meta">
-              <span id="play-author">기본 맵</span>
-              <i>·</i>
-              <span>도전 <b id="play-tries">1</b></span>
-              <i>·</i>
-              <span id="play-time">0.0초</span>
-              <span id="play-extra" class="hud-extra hidden"></span>
-            </div>
           </div>
           <div class="hud-right">
             <button id="btn-play-return-edit" class="btn yellow sm hidden" type="button">편집</button>
@@ -306,6 +298,16 @@
         </header>
 
         <div class="play-room-bar">
+          <div class="play-stats-meta">
+            <div class="play-stats-top">
+              <span id="play-author">기본 맵</span>
+              <i>·</i>
+              <span>도전 <b id="play-tries">1</b></span>
+              <i>·</i>
+              <span id="play-time">0.0초</span>
+            </div>
+            <span id="play-extra" class="hud-extra play-extra-big hidden"></span>
+          </div>
           <button id="btn-play-invite" class="btn yellow invite-pill" type="button">방 생성중...</button>
         </div>
 
@@ -796,7 +798,7 @@
 
       <!-- 상단 인앱 알림바 -->
       <button id="notif-bar" class="notif-bar hidden" type="button" aria-live="polite">
-        <img src="./icon-192.png?v=2.11" alt="" class="notif-bar-icon" />
+        <img src="./icon-192.png?v=2.12" alt="" class="notif-bar-icon" />
         <div class="notif-bar-body">
           <strong id="notif-bar-title">종이게임</strong>
           <span id="notif-bar-msg">새 알림이 도착했어요</span>
@@ -808,6 +810,6 @@
     </div>
   </main>
 
-  <script type="module" src="./js/app.js?v=2.11"></script>
+  <script type="module" src="./js/app.js?v=2.12"></script>
 </body>
 </html>
