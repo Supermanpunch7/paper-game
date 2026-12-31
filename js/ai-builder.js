@@ -1,7 +1,7 @@
 // AI 자동 맵 생성기 & 빈 공간 스마트 자동 배치기
 // 한국어 프롬프트와 프리셋을 분석해 플레이 가능한 게임 구조·물리·기믹·장애물을 자동 설계
 
-import { PAPER_W, PAPER_H, MARGIN_L, MARGIN_R, MARGIN_T, MARGIN_B } from './sketch.js?v=2.9';
+import { PAPER_W, PAPER_H, MARGIN_L, MARGIN_R, MARGIN_T, MARGIN_B } from './sketch.js?v=2.10';
 
 let aiSeq = 1;
 const nid = (p) => `${p}a${Date.now().toString(36).slice(-4)}${aiSeq++}`;

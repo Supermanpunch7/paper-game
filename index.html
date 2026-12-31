@@ -6,17 +6,17 @@
   <title>종이게임 — 내 손으로 만드는 종이 게임 스튜디오</title>
   <meta name="description" content="흰 종이 위에 연필로 그린 듯한 나만의 게임을 만들고 링크로 친구에게 바로 공유해 보세요! 점프 오비·미로·탄막 생존·AI 자동 배치 지원." />
   <meta name="theme-color" content="#3b2414" />
-  <link rel="icon" href="./icon-192.png?v=2.9" type="image/png" sizes="192x192" />
-  <link rel="apple-touch-icon" href="./icon-192.png?v=2.9" sizes="192x192" />
-  <link rel="manifest" href="./manifest.webmanifest?v=2.9" />
+  <link rel="icon" href="./icon-192.png?v=2.10" type="image/png" sizes="192x192" />
+  <link rel="apple-touch-icon" href="./icon-192.png?v=2.10" sizes="192x192" />
+  <link rel="manifest" href="./manifest.webmanifest?v=2.10" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <link rel="stylesheet" href="./style.css?v=2.9" />
+  <link rel="stylesheet" href="./style.css?v=2.10" />
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('./sw.js?v=2.9').catch(function () {});
+        navigator.serviceWorker.register('./sw.js?v=2.10').catch(function () {});
       });
     }
   </script>
@@ -231,7 +231,7 @@
       <section id="view-list" class="view active" aria-label="종이게임 맵 목록">
         <header class="list-header wood-bar">
           <div class="brand-wrap">
-            <img src="./icon-192.png?v=2.9" alt="종이게임" class="brand-badge" style="padding:0;object-fit:cover;" />
+            <img src="./icon-192.png?v=2.10" alt="종이게임" class="brand-badge" style="padding:0;object-fit:cover;" />
             <div class="brand-text">
               <h1>종이게임</h1>
               <p>스튜디오 <span class="app-version"></span></p>
@@ -245,13 +245,18 @@
             <button id="btn-sound-list" class="icon-btn paper" type="button" aria-label="배경음·효과음 켜기/끄기">
               <svg><use href="#ic-sound"/></svg>
             </button>
-            <button id="btn-join-room" class="btn paper sm" type="button">방 입장</button>
-            <button id="btn-new-map" class="btn yellow create-cta" type="button">
-              <svg class="btn-ic"><use href="#ic-pencil"/></svg>
-              <span>만들기</span>
-            </button>
           </div>
         </header>
+
+        <div class="home-big-actions">
+          <button id="btn-new-map" class="btn yellow create-cta-big" type="button">
+            <svg class="btn-ic"><use href="#ic-pencil"/></svg>
+            <span>만들기</span>
+          </button>
+          <button id="btn-join-room" class="btn leaf join-cta-big" type="button">
+            <span>방 번호 입장</span>
+          </button>
+        </div>
 
         <div class="filter-bar">
           <div class="tabs" role="tablist">
@@ -288,7 +293,6 @@
             <button id="btn-play-edit" class="icon-btn yellow hidden" type="button" aria-label="이 맵 편집">
               <svg><use href="#ic-pencil"/></svg>
             </button>
-            <button id="btn-play-invite" class="btn yellow sm invite-pill" type="button">초대</button>
             <button id="btn-sound-play" class="icon-btn paper" type="button" aria-label="소리 켜기/끄기">
               <svg><use href="#ic-sound"/></svg>
             </button>
@@ -300,6 +304,10 @@
             </button>
           </div>
         </header>
+
+        <div class="play-room-bar">
+          <button id="btn-play-invite" class="btn yellow invite-pill" type="button">방 생성중...</button>
+        </div>
 
         <div id="play-stage-area" class="stage-area full-stage">
           <div id="play-paper-wrap" class="paper-sheet-wrap">
@@ -458,38 +466,43 @@
             <button type="button" class="dock-cat" data-cat="gimmick">기믹</button>
             <button type="button" class="dock-cat" data-cat="ums">유즈맵</button>
           </div>
-          <nav class="tool-dock" data-cat-panel="basic" aria-label="기본 도구">
-            <button type="button" class="tool-btn active" data-tool="select"><svg><use href="#ic-hand"/></svg><span>선택</span></button>
-            <button type="button" class="tool-btn" data-tool="wall"><svg><use href="#ic-floor"/></svg><span>벽·그리기</span></button>
-            <button type="button" class="tool-btn" data-tool="start"><svg><use href="#ic-start"/></svg><span>시작점</span></button>
-            <button type="button" class="tool-btn" data-tool="boss"><svg><use href="#ic-boss"/></svg><span>보스</span></button>
+          <nav class="tool-dock dock-six" data-cat-panel="basic" aria-label="기본 도구">
+            <button type="button" class="tool-btn active" data-tool="wall"><svg><use href="#ic-floor"/></svg><span>벽·길</span></button>
+            <button type="button" class="tool-btn" data-tool="spike"><svg><use href="#ic-spike"/></svg><span>가시</span></button>
+            <button type="button" class="tool-btn" data-tool="bomb"><svg><use href="#ic-bomb"/></svg><span>폭탄</span></button>
+            <button type="button" class="tool-btn" data-tool="mover"><svg><use href="#ic-mover"/></svg><span>톱니</span></button>
+            <button type="button" class="tool-btn" data-tool="coin"><svg><use href="#ic-coin"/></svg><span>별코인</span></button>
             <button type="button" class="tool-btn" data-tool="erase"><svg><use href="#ic-eraser"/></svg><span>지우개</span></button>
           </nav>
-          <nav class="tool-dock hidden" data-cat-panel="hazard" aria-label="위험 도구">
+          <nav class="tool-dock dock-six hidden" data-cat-panel="hazard" aria-label="위험 도구">
             <button type="button" class="tool-btn" data-tool="spike"><svg><use href="#ic-spike"/></svg><span>가시</span></button>
             <button type="button" class="tool-btn" data-tool="bomb"><svg><use href="#ic-bomb"/></svg><span>폭탄</span></button>
             <button type="button" class="tool-btn" data-tool="mover"><svg><use href="#ic-mover"/></svg><span>톱니</span></button>
             <button type="button" class="tool-btn" data-tool="turret"><svg><use href="#ic-turret"/></svg><span>대포</span></button>
-            <button type="button" class="tool-btn" data-tool="select"><svg><use href="#ic-hand"/></svg><span>선택</span></button>
+            <button type="button" class="tool-btn" data-tool="boss"><svg><use href="#ic-boss"/></svg><span>보스</span></button>
+            <button type="button" class="tool-btn" data-tool="erase"><svg><use href="#ic-eraser"/></svg><span>지우개</span></button>
           </nav>
           <nav class="tool-dock dock-scroll hidden" data-cat-panel="gimmick" aria-label="기믹 도구">
-            <button type="button" class="tool-btn" data-tool="portal"><svg><use href="#ic-portal"/></svg><span>포탈</span></button>
+            <button type="button" class="tool-btn" data-tool="coin"><svg><use href="#ic-coin"/></svg><span>별코인</span></button>
             <button type="button" class="tool-btn" data-tool="spring"><svg><use href="#ic-spring"/></svg><span>스프링</span></button>
-            <button type="button" class="tool-btn" data-tool="coin"><svg><use href="#ic-coin"/></svg><span>코인</span></button>
+            <button type="button" class="tool-btn" data-tool="portal"><svg><use href="#ic-portal"/></svg><span>포탈</span></button>
             <button type="button" class="tool-btn" data-tool="key"><svg><use href="#ic-key"/></svg><span>열쇠</span></button>
             <button type="button" class="tool-btn" data-tool="door"><svg><use href="#ic-door"/></svg><span>잠긴문</span></button>
             <button type="button" class="tool-btn" data-tool="checkpoint"><svg><use href="#ic-check"/></svg><span>세이브</span></button>
             <button type="button" class="tool-btn" data-tool="boost"><svg><use href="#ic-boost"/></svg><span>바람</span></button>
             <button type="button" class="tool-btn" data-tool="shield"><svg><use href="#ic-shield"/></svg><span>방패</span></button>
+            <button type="button" class="tool-btn" data-tool="start"><svg><use href="#ic-start"/></svg><span>시작점</span></button>
           </nav>
-          <nav class="tool-dock hidden" data-cat-panel="ums" aria-label="스타 유즈맵 도구">
+          <nav class="tool-dock dock-six hidden" data-cat-panel="ums" aria-label="스타 유즈맵 도구">
             <button type="button" class="tool-btn" data-tool="spawner"><svg><use href="#ic-spawner"/></svg><span>소환기</span></button>
             <button type="button" class="tool-btn" data-tool="base"><svg><use href="#ic-base"/></svg><span>아군기지</span></button>
             <button type="button" class="tool-btn" data-tool="ally"><svg><use href="#ic-ally"/></svg><span>아군포탑</span></button>
             <button type="button" class="tool-btn" data-tool="pulse"><svg><use href="#ic-pulse"/></svg><span>폭발칸</span></button>
-            <button type="button" class="tool-btn" data-tool="select"><svg><use href="#ic-hand"/></svg><span>선택</span></button>
+            <button type="button" class="tool-btn" data-tool="boss"><svg><use href="#ic-boss"/></svg><span>보스</span></button>
+            <button type="button" class="tool-btn" data-tool="erase"><svg><use href="#ic-eraser"/></svg><span>지우개</span></button>
           </nav>
         </div>
+        <div id="ed-drag-ghost" class="ed-drag-ghost hidden" aria-hidden="true"></div>
       </section>
 
       <!-- ================= 종이색 모달 ================= -->
@@ -783,7 +796,7 @@
 
       <!-- 상단 인앱 알림바 -->
       <button id="notif-bar" class="notif-bar hidden" type="button" aria-live="polite">
-        <img src="./icon-192.png?v=2.9" alt="" class="notif-bar-icon" />
+        <img src="./icon-192.png?v=2.10" alt="" class="notif-bar-icon" />
         <div class="notif-bar-body">
           <strong id="notif-bar-title">종이게임</strong>
           <span id="notif-bar-msg">새 알림이 도착했어요</span>
@@ -795,6 +808,6 @@
     </div>
   </main>
 
-  <script type="module" src="./js/app.js?v=2.9"></script>
+  <script type="module" src="./js/app.js?v=2.10"></script>
 </body>
 </html>

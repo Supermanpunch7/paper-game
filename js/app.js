@@ -1,18 +1,18 @@
 // 종이게임 스튜디오 메인 컨트롤러 (맵 목록 / 플레이 / 스튜디오 에디터 / 종이색 / 규칙 / AI 자동 배치 / 공유)
 
-import { createBlankEditorMap } from './maps-seed.js?v=2.9';
-import { renderThumbnail, PAPER_THEMES, getTheme, EMOTE_LIST } from './sketch.js?v=2.9';
-import { GameEngine } from './engine.js?v=2.9';
-import { MapEditor } from './editor.js?v=2.9';
-import { generateAiMap, aiAutoPopulate } from './ai-builder.js?v=2.9';
-import { RoomClient, resolveRoomMap, MAX_ROOM_PLAYERS } from './multi.js?v=2.9';
-import { NotifyCenter } from './notify.js?v=2.9';
-import { sfx } from './sfx.js?v=2.9';
+import { createBlankEditorMap } from './maps-seed.js?v=2.10';
+import { renderThumbnail, PAPER_THEMES, getTheme, EMOTE_LIST } from './sketch.js?v=2.10';
+import { GameEngine } from './engine.js?v=2.10';
+import { MapEditor } from './editor.js?v=2.10';
+import { generateAiMap, aiAutoPopulate } from './ai-builder.js?v=2.10';
+import { RoomClient, resolveRoomMap, MAX_ROOM_PLAYERS } from './multi.js?v=2.10';
+import { NotifyCenter } from './notify.js?v=2.10';
+import { sfx } from './sfx.js?v=2.10';
 import {
   fetchAllMaps, loadMapFromUrl, publishMap, recordPlay, sanitizeMap,
   buildShareUrl, getMyMapIds, getSavedAuthor, setSavedAuthor,
   saveDraft, loadDraft, clearDraft
-} from './store.js?v=2.9';
+} from './store.js?v=2.10';
 
 const $ = (id) => document.getElementById(id);
 
@@ -263,10 +263,10 @@ function syncRoomUi() {
   const maxP = st.maxPlayers || MAX_ROOM_PLAYERS;
   const btn = $('btn-play-invite');
   if (st.active && st.code) {
-    btn.textContent = `방 ${st.code} · ${st.count}/${maxP}`;
+    btn.innerHTML = `<span class="room-pill-lbl">방</span><b class="room-pill-num">${st.code}</b><span class="room-pill-cnt">${st.count}/${maxP}</span>`;
     btn.classList.add('in-room');
   } else {
-    btn.textContent = '초대';
+    btn.textContent = '방 번호';
     btn.classList.remove('in-room');
   }
 
@@ -527,17 +527,10 @@ const engine = new GameEngine($('play-canvas'), {
   onHud: ({
     tries, elapsedMs, started, coinsGot, coinsTotal, hasShield, winRule, surviveLeft,
     kills = 0, killGoal = 15, gold = 0, heroLv = 1, buildTower = false, baseHp = null,
-    bossHp = null, bossMaxHp = null,
-    skillReady = true, skillCd = 0
+    bossHp = null, bossMaxHp = null
   }) => {
     const ps = engine.getPlayerState();
     room.updateMyState(ps.x, ps.y, ps.cleared);
-
-    const skillBtn = $('btn-skill-pop');
-    if (skillBtn) {
-      skillBtn.classList.toggle('ready', Boolean(skillReady));
-      $('skill-pop-txt').textContent = skillReady ? '특기' : `${Math.ceil(skillCd)}`;
-    }
 
     $('play-tries').textContent = String(tries);
     $('play-time').textContent = winRule === 'survive'
@@ -903,8 +896,8 @@ function selectDockCat(cat) {
   });
 }
 
-function selectTool(tool) {
-  editor.setTool(tool);
+function selectTool(tool, opts) {
+  editor.setTool(tool, opts);
   document.querySelectorAll('.tool-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.tool === tool);
   });
@@ -1214,12 +1207,92 @@ function bindEvents() {
     showToast(added > 0 ? `AI가 빈 곳에 요소 ${added}개를 자동 배치했어요!` : '빈 공간이 부족해요!');
   });
 
-  // 도구 카테고리 & 도구 선택
+  // 도구 카테고리 & 도구 선택 + 독에서 종이로 바로 드래그 배치
   document.querySelectorAll('.dock-cat').forEach((btn) => {
     btn.addEventListener('click', () => { sfx.tap(); selectDockCat(btn.dataset.cat); });
   });
+
+  const dragGhost = $('ed-drag-ghost');
+  let suppressToolClickUntil = 0;
+
   document.querySelectorAll('.tool-btn').forEach((btn) => {
-    btn.addEventListener('click', () => { sfx.tap(); selectTool(btn.dataset.tool); });
+    btn.addEventListener('click', () => {
+      if (performance.now() < suppressToolClickUntil) return;
+      sfx.tap();
+      selectTool(btn.dataset.tool);
+    });
+
+    btn.addEventListener('pointerdown', (e) => {
+      const tool = btn.dataset.tool;
+      if (!tool || tool === 'erase') return;
+      if (e.button && e.button !== 0) return;
+
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const pointerId = e.pointerId;
+      const liftY = e.pointerType === 'touch' ? 38 : 0;
+      let active = false;
+
+      const onMove = (me) => {
+        if (me.pointerId !== pointerId) return;
+        const dx = me.clientX - startX;
+        const dy = me.clientY - startY;
+
+        if (!active) {
+          // 가로로 스와이프하면 독 가로 스크롤을 방해하지 않음
+          if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+            cleanup();
+            return;
+          }
+          if (dy < -12 && Math.abs(dy) >= Math.abs(dx) * 0.75) {
+            active = true;
+            if (dragGhost) {
+              dragGhost.innerHTML = btn.innerHTML;
+              dragGhost.classList.remove('hidden');
+            }
+          } else {
+            return;
+          }
+        }
+
+        me.preventDefault();
+        const dropY = me.clientY - liftY;
+        if (dragGhost) {
+          dragGhost.style.left = `${me.clientX}px`;
+          dragGhost.style.top = `${dropY - 8}px`;
+        }
+        const over = editor.setDropPreview(tool, me.clientX, dropY);
+        if (dragGhost) dragGhost.style.opacity = over ? '0.86' : '1';
+      };
+
+      const finish = (ue) => {
+        if (ue.pointerId !== pointerId) return;
+        cleanup();
+        if (dragGhost) {
+          dragGhost.classList.add('hidden');
+          dragGhost.style.opacity = '1';
+        }
+        if (active) {
+          suppressToolClickUntil = performance.now() + 280;
+          const dropY = ue.clientY - liftY;
+          if (ue.type === 'pointerup' && editor.placeToolAtClient(tool, ue.clientX, dropY)) {
+            selectTool(tool, { keepSelection: true });
+          } else {
+            editor.clearDropPreview();
+          }
+        }
+      };
+
+      const cleanup = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', finish);
+        window.removeEventListener('pointercancel', finish);
+      };
+
+      window.addEventListener('pointermove', onMove, { passive: false });
+      window.addEventListener('pointerup', finish);
+      window.addEventListener('pointercancel', finish);
+    });
   });
 
   // 속성 바

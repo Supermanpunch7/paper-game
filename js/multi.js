@@ -1,4 +1,4 @@
-// 종이게임 실시간 멀티플레이 방 클라이언트 (v2.9)
+// 종이게임 실시간 멀티플레이 방 클라이언트 (v2.10)
 // - 4자리 숫자 방 코드만으로 서로 다른 폰(SKT/KT/LGU+/Wi-Fi) 즉시 실시간 연결!
 // - 방장 최대 인원 제한 설정 (2~7명) + 정원 초과 자동 차단
 // - 모든 접속 친구 실시간 위치 보간·이모티콘·밀기·특기 파동 동기화
@@ -7,7 +7,7 @@
 //   2) Vercel /api/room (Vercel 배포·로컬 서버 환경 병행 지원)
 //   3) BroadcastChannel (같은 기기 탭 간 오프라인 폴백)
 
-import { encodeMapToParam, decodeMapFromParam, sanitizeMap } from './store.js?v=2.9';
+import { encodeMapToParam, decodeMapFromParam, sanitizeMap } from './store.js?v=2.10';
 
 const KEY_PID = 'paper_game_pid_v1';
 const KEY_NAME = 'paper_game_nick_v1';
