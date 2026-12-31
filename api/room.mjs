@@ -99,6 +99,13 @@ async function readBody(req) {
 }
 
 const ALLOWED_EMOTES = new Set(['hi', 'lol', 'omg', 'go', 'good', 'win']);
+const MIN_PLAYERS = 2;
+const MAX_PLAYERS = 7;
+
+function clampMaxPlayers(v) {
+  const n = Math.round(Number(v) || MAX_PLAYERS);
+  return Math.max(MIN_PLAYERS, Math.min(MAX_PLAYERS, n));
+}
 
 function cleanCode(raw) {
   const s = String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -135,6 +142,7 @@ export default async function handler(req, res) {
         code: room.code,
         map: room.map || null,
         mapId: room.mapId || '',
+        maxPlayers: clampMaxPlayers(room.maxPlayers),
         peers: Object.values(room.peers),
         persistent
       });
@@ -150,16 +158,18 @@ export default async function handler(req, res) {
           if (!exists) break;
           code = String(randomInt(1000, 9999));
         }
+        const maxPlayers = clampMaxPlayers(body.maxPlayers);
         const room = {
           code,
           mapId: String(body.mapId || '').slice(0, 32),
           map: body.map && typeof body.map === 'object' ? body.map : null,
+          maxPlayers,
           peers: {},
           createdAt: now,
           updatedAt: now
         };
         await saveRoom(room);
-        return sendJson(res, 200, { code: room.code, persistent });
+        return sendJson(res, 200, { code: room.code, maxPlayers, persistent });
       }
 
       if (action === 'sync') {
@@ -172,19 +182,36 @@ export default async function handler(req, res) {
             code,
             mapId: String(body.mapId || '').slice(0, 32),
             map: body.map && typeof body.map === 'object' ? body.map : null,
+            maxPlayers: clampMaxPlayers(body.maxPlayers),
             peers: {},
             createdAt: now,
             updatedAt: now
           };
-        } else if (!room.map && body.map && typeof body.map === 'object') {
-          room.map = body.map;
-          room.mapId = String(body.mapId || room.mapId || '').slice(0, 32);
+        } else {
+          if (!room.map && body.map && typeof body.map === 'object') {
+            room.map = body.map;
+            room.mapId = String(body.mapId || room.mapId || '').slice(0, 32);
+          }
+          if (body.maxPlayers !== undefined) {
+            room.maxPlayers = clampMaxPlayers(body.maxPlayers);
+          }
         }
 
         prunePeers(room, now);
+        const maxPlayers = clampMaxPlayers(room.maxPlayers);
+        room.maxPlayers = maxPlayers;
 
         const pid = String(body.pid || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24);
         if (pid) {
+          const existingCount = Object.keys(room.peers).length;
+          if (!room.peers[pid] && existingCount >= maxPlayers) {
+            return sendJson(res, 409, {
+              error: 'room_full',
+              maxPlayers,
+              count: existingCount,
+              persistent
+            });
+          }
           const prev = room.peers[pid] || {};
           const emoteId = ALLOWED_EMOTES.has(body.emote) ? body.emote : '';
           const name = String(body.name || prev.name || '연필친구').trim().slice(0, 12) || '연필친구';
@@ -206,6 +233,7 @@ export default async function handler(req, res) {
         await saveRoom(room);
         return sendJson(res, 200, {
           code: room.code,
+          maxPlayers,
           peers: Object.values(room.peers),
           persistent
         });

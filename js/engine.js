@@ -9,8 +9,8 @@ import {
   drawObstacleTrack, drawObstacle, drawBullet, drawGimmick,
   drawStartFlag, drawBoss, drawPlayer, drawParticles, getObstaclePos,
   drawPeerAvatar, drawSpeechBubble, drawEnemy, drawHeroShot
-} from './sketch.js?v=2.5';
-import { sfx } from './sfx.js?v=2.5';
+} from './sketch.js?v=2.6';
+import { sfx } from './sfx.js?v=2.6';
 
 const PLAYER_WALL_R = 13;
 const PLAYER_HIT_R = 10;
@@ -1251,8 +1251,36 @@ export class GameEngine {
       drawBoss(ctx, bossDraw, this.time, { themeId, highlight: nearBoss, posOverride: bp });
     }
 
-    // 함께 접속한 친구들
-    for (const peer of this.peers) drawPeerAvatar(ctx, peer, this.time, themeId);
+    // 함께 접속한 친구들 (최대 6명 친구 전원 부드러운 보간 + 출발선 겹침 방지 간격!)
+    if (!this.peerDrawPos) this.peerDrawPos = new Map();
+    const activePids = new Set();
+    const peerBubbles = [];
+    this.peers.forEach((peer, idx) => {
+      activePids.add(peer.pid);
+      let dp = this.peerDrawPos.get(peer.pid);
+      if (!dp) {
+        dp = { x: peer.x, y: peer.y };
+        this.peerDrawPos.set(peer.pid, dp);
+      } else {
+        dp.x += (peer.x - dp.x) * 0.34;
+        dp.y += (peer.y - dp.y) * 0.34;
+      }
+      let drawX = dp.x;
+      let drawY = dp.y;
+      if (Math.hypot(drawX - this.player.x, drawY - this.player.y) < 16) {
+        const offsets = [
+          [22, -2], [-22, -2], [18, -22], [-18, -22], [36, -14], [-36, -14]
+        ];
+        const [ox, oy] = offsets[idx % offsets.length];
+        drawX = Math.max(22, Math.min(PAPER_W - 22, dp.x + ox));
+        drawY = Math.max(24, Math.min(PAPER_H - 24, dp.y + oy));
+      }
+      drawPeerAvatar(ctx, { ...peer, x: drawX, y: drawY, emote: '' }, this.time, themeId);
+      if (peer.emote) peerBubbles.push({ x: drawX, y: drawY, emote: peer.emote });
+    });
+    for (const pid of this.peerDrawPos.keys()) {
+      if (!activePids.has(pid)) this.peerDrawPos.delete(pid);
+    }
 
     // 주인공
     drawPlayer(ctx, this.player.x, this.player.y, this.time, {
@@ -1263,6 +1291,10 @@ export class GameEngine {
       themeId
     });
 
+    // 친구 말풍선은 모든 캐릭터 위에 또렷하게 표시
+    for (const b of peerBubbles) {
+      drawSpeechBubble(ctx, b.x, b.y, b.emote, this.time);
+    }
     if (this.myEmote && Date.now() - this.myEmoteAt < 3800) {
       drawSpeechBubble(ctx, this.player.x, this.player.y, this.myEmote, this.time);
     }

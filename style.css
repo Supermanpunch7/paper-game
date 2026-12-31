@@ -223,7 +223,8 @@ button {
 .top-hud .hud-center { flex: 1 1 auto; min-width: 0; text-align: center; }
 .hud-title { font-size: 14.5px; color: #fff6df; text-shadow: 0 1.5px 0 var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hud-meta { font-size: 10.5px; color: #f3d7ad; font-weight: 700; display: flex; justify-content: center; align-items: center; gap: 3px; margin-top: 1px; white-space: nowrap; overflow: hidden; }
-.hud-meta i { font-style: normal; opacity: 0.6; }
+.hud-meta #play-author { min-width: 0; overflow: hidden; text-overflow: ellipsis; max-width: 66px; }
+.hud-meta i { font-style: normal; opacity: 0.6; flex: none; }
 .hud-extra { padding: 1px 5px; border-radius: 99px; background: var(--sun); color: var(--ink); font-size: 10px; font-weight: 900; flex: none; }
 .hud-right { display: flex; align-items: center; gap: 4px; flex: none; }
 
@@ -528,6 +529,7 @@ button {
 }
 
 .room-code-box {
+  width: 100%;
   margin: 10px 0 6px;
   padding: 10px 12px;
   border: 2.5px dashed var(--ink);
@@ -537,15 +539,32 @@ button {
   flex-direction: column;
   align-items: center;
   gap: 2px;
+  cursor: pointer;
+}
+.room-code-box:active {
+  background: #ffefc0;
+  transform: scale(0.985);
 }
 .room-code-box span {
   font-size: 11px;
   color: var(--ink-soft);
 }
 .room-code-box b {
-  font-size: 28px;
-  letter-spacing: 5px;
+  font-size: 30px;
+  letter-spacing: 6px;
   color: var(--ink);
+}
+.field-wrap input.code-input-big {
+  height: 54px;
+  font-size: 28px;
+  letter-spacing: 10px;
+  text-align: center;
+  font-weight: 900;
+  background: #fffdf5;
+}
+.seg-group button:disabled {
+  opacity: 0.62;
+  cursor: default;
 }
 .peer-list {
   display: flex;

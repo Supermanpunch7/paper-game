@@ -1,5 +1,5 @@
 // 종이게임 PWA Service Worker — 앱 설치 + 폰 알림바(Web Push & 로컬 알림) + 배지 + Network-First 자동 최신화
-const APP_BUILD = 'v2.5';
+const APP_BUILD = 'v2.6';
 const CACHE_NAME = `paper-game-cache-${APP_BUILD}`;
 const PRECACHE = [
   './',

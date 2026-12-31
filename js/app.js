@@ -1,18 +1,18 @@
 // 종이게임 스튜디오 메인 컨트롤러 (맵 목록 / 플레이 / 스튜디오 에디터 / 종이색 / 규칙 / AI 자동 배치 / 공유)
 
-import { createBlankEditorMap } from './maps-seed.js?v=2.5';
-import { renderThumbnail, PAPER_THEMES, getTheme, EMOTE_LIST } from './sketch.js?v=2.5';
-import { GameEngine } from './engine.js?v=2.5';
-import { MapEditor } from './editor.js?v=2.5';
-import { generateAiMap, aiAutoPopulate } from './ai-builder.js?v=2.5';
-import { RoomClient } from './multi.js?v=2.5';
-import { NotifyCenter } from './notify.js?v=2.5';
-import { sfx } from './sfx.js?v=2.5';
+import { createBlankEditorMap } from './maps-seed.js?v=2.6';
+import { renderThumbnail, PAPER_THEMES, getTheme, EMOTE_LIST } from './sketch.js?v=2.6';
+import { GameEngine } from './engine.js?v=2.6';
+import { MapEditor } from './editor.js?v=2.6';
+import { generateAiMap, aiAutoPopulate } from './ai-builder.js?v=2.6';
+import { RoomClient, resolveRoomMap, MAX_ROOM_PLAYERS } from './multi.js?v=2.6';
+import { NotifyCenter } from './notify.js?v=2.6';
+import { sfx } from './sfx.js?v=2.6';
 import {
   fetchAllMaps, loadMapFromUrl, publishMap, recordPlay, sanitizeMap,
   buildShareUrl, getMyMapIds, getSavedAuthor, setSavedAuthor,
   saveDraft, loadDraft, clearDraft
-} from './store.js?v=2.5';
+} from './store.js?v=2.6';
 
 const $ = (id) => document.getElementById(id);
 
@@ -28,7 +28,10 @@ const state = {
   editorDraft: null,
   lastSharedMap: null,
   lastShareUrl: '',
-  roomStatus: { active: false, code: '', count: 1, online: false, peers: [] },
+  roomStatus: {
+    active: false, code: '', count: 1, maxPlayers: MAX_ROOM_PLAYERS,
+    isHost: false, online: false, connecting: false, via: 'local', peers: []
+  },
   knownPeerIds: new Set(),
   notifBarUrl: ''
 };
@@ -42,7 +45,7 @@ function showToast(msg) {
   el.textContent = msg;
   el.classList.remove('hidden');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.add('hidden'), 2200);
+  toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
 }
 
 function showNotifBar(item) {
@@ -166,6 +169,18 @@ const room = new RoomClient({
       tag: 'room-emote'
     });
   },
+  onRoomMap: (info) => {
+    const resolved = resolveRoomMap(info, state.maps);
+    if (!resolved) return;
+    if (!state.currentMap || state.currentMap.id !== resolved.id) {
+      openPlay(resolved, { fromEditor: false, keepRoom: true });
+      room.map = resolved;
+      showToast(`방장의 맵 "${resolved.title}"(으)로 맞췄어요!`);
+    }
+  },
+  onFull: ({ code, maxPlayers }) => {
+    showToast(`방 ${code} 정원(${maxPlayers}명)이 가득 차서 입장할 수 없어요!`);
+  },
   onStatus: (st) => {
     state.roomStatus = st;
     syncRoomUi();
@@ -228,9 +243,10 @@ function buildInviteUrl(code, map) {
 
 function syncRoomUi() {
   const st = state.roomStatus;
+  const maxP = st.maxPlayers || MAX_ROOM_PLAYERS;
   const btn = $('btn-play-invite');
   if (st.active && st.code) {
-    btn.textContent = `${st.code} · ${st.count}명`;
+    btn.textContent = `${st.code} · ${st.count}/${maxP}명`;
     btn.classList.add('in-room');
   } else {
     btn.textContent = '초대';
@@ -242,9 +258,27 @@ function syncRoomUi() {
     if (st.code && state.currentMap) {
       $('invite-url-input').value = buildInviteUrl(st.code, state.currentMap);
     }
+
+    const limitLabel = $('invite-limit-label');
+    if (limitLabel) {
+      limitLabel.textContent = st.isHost
+        ? `최대 인원 제한 (방장 설정 · 현재 ${st.count}/${maxP}명)`
+        : `최대 인원 제한 (현재 ${st.count}/${maxP}명 · 방장만 변경)`;
+    }
+    const maxGroup = $('invite-max-players');
+    if (maxGroup) {
+      maxGroup.querySelectorAll('button').forEach((b) => {
+        const val = Number(b.dataset.val);
+        b.classList.toggle('active', val === maxP);
+        b.disabled = !st.isHost || val < st.count;
+      });
+    }
+
     $('invite-mode-note').textContent = st.online
-      ? '실시간 방이 열려 있어요! 친구가 링크를 열면 바로 같은 종이에 나타납니다.'
-      : '초대 링크를 열면 친구가 바로 이 맵을 플레이해요 (여러 기기 실시간 동시 접속은 Vercel 서버 연동 시 활성화).';
+      ? '실시간 서버 연결됨! 친구 폰에서 [방 입장] → 숫자 4자리만 치면 다 같이 보여요.'
+      : st.connecting
+        ? '실시간 방 서버에 연결하는 중...'
+        : '네트워크를 확인하는 중이에요. 연결되면 다른 폰에서도 숫자 4자리로 바로 입장돼요.';
 
     const listEl = $('invite-peer-list');
     listEl.innerHTML = '';
@@ -256,7 +290,7 @@ function syncRoomUi() {
       dot.style.background = color;
       chip.append(dot, name);
     };
-    fill(meChip, room.color, `${room.name} (나)`);
+    fill(meChip, room.color, `${room.name} (${st.isHost ? '나·방장' : '나'})`);
     listEl.appendChild(meChip);
     for (const p of st.peers || []) {
       const ch = document.createElement('span');
@@ -349,6 +383,7 @@ const engine = new GameEngine($('play-canvas'), {
     $('modal-clear').classList.remove('hidden');
   }
 });
+room.getMyState = () => engine.getPlayerState();
 
 engine.isPaused = () => Boolean(document.querySelector('.modal:not(.hidden):not(#modal-clear)'));
 
@@ -536,9 +571,9 @@ function renderMapList() {
 }
 
 // ================= 플레이 화면 =================
-async function openPlay(map, { fromEditor = false } = {}) {
-  // 다른 맵으로 넘어가면 이전 맵의 방에서는 나옴 (친구가 엉뚱한 위치에 보이지 않도록)
-  if (room.code && (!room.map || room.map.id !== map.id)) room.leave();
+async function openPlay(map, { fromEditor = false, keepRoom = false } = {}) {
+  // 다른 맵으로 넘어가면 이전 맵의 방에서는 나옴 (방장 맵 동기화 시에는 방 유지)
+  if (!keepRoom && room.code && (!room.map || room.map.id !== map.id)) room.leave();
   state.currentMap = map;
   state.testingFromEditor = fromEditor;
 
@@ -1111,10 +1146,11 @@ function bindEvents() {
     if (!state.currentMap) return;
     sfx.tap();
     $('invite-nick-input').value = room.name;
+    $('invite-join-input').value = '';
     $('modal-invite').classList.remove('hidden');
     if (!room.code) {
       $('invite-room-code').textContent = '생성중';
-      await room.createRoom(state.currentMap);
+      await room.createRoom(state.currentMap, { maxPlayers: room.maxPlayers || MAX_ROOM_PLAYERS });
     }
     syncRoomUi();
   };
@@ -1126,6 +1162,90 @@ function bindEvents() {
     showToast(`닉네임을 "${room.name}"(으)로 바꿨어요!`);
   });
 
+  // 방장 최대 인원 제한 설정 (2~7명)
+  $('invite-max-players').querySelectorAll('button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!room.isHost) {
+        showToast('방 만든 사람(방장)만 인원 제한을 바꿀 수 있어요!');
+        return;
+      }
+      const val = Number(btn.dataset.val);
+      const curCount = (state.roomStatus && state.roomStatus.count) || 1;
+      if (val < curCount) {
+        showToast(`현재 ${curCount}명이 있어서 그보다 작게 줄일 수 없어요!`);
+        return;
+      }
+      sfx.tap();
+      const applied = room.setMaxPlayers(val);
+      syncRoomUi();
+      showToast(`방 최대 인원을 ${applied}명으로 설정했어요!`);
+    });
+  });
+
+  $('btn-copy-code').addEventListener('click', async () => {
+    const code = room.code;
+    if (!code) return;
+    sfx.tap();
+    try {
+      await navigator.clipboard.writeText(code);
+      showToast(`방 번호 ${code} 복사 완료! 친구에게 숫자만 알려주세요`);
+    } catch {
+      showToast(`방 번호는 ${code} 이에요!`);
+    }
+  });
+
+  const joinByRoomCode = async (rawCode, triggerBtn, closeModalIds = ['modal-join', 'modal-invite']) => {
+    const code = String(rawCode || '').trim().toUpperCase().replace(/[^0-9A-Z]/g, '');
+    if (code.length < 4) {
+      showToast('4자리 방 번호를 입력해 주세요!');
+      return;
+    }
+    const prevText = triggerBtn ? triggerBtn.textContent : '';
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.textContent = '연결 중...';
+    }
+    try {
+      const info = await room.fetchRoomInfo(code, { waitMs: 2200 });
+      if (info && info.full) {
+        showToast(`방 ${code} 정원이 가득 찼어요! (${info.count}/${info.maxPlayers}명)`);
+        return;
+      }
+      const resolved = resolveRoomMap(info, state.maps);
+      const hasHostMap = Boolean(resolved);
+      const targetMap = resolved || state.currentMap || state.maps[0];
+      if (!targetMap) {
+        showToast('맵을 불러오지 못했어요. 다시 시도해 주세요!');
+        return;
+      }
+      const maxPlayers = (info && info.maxPlayers) || MAX_ROOM_PLAYERS;
+      closeModalIds.forEach((id) => $(id).classList.add('hidden'));
+      await openPlay(targetMap, { fromEditor: false, keepRoom: false });
+      await room.joinRoom(code, targetMap, { hasHostMap, maxPlayers });
+      showToast(
+        hasHostMap
+          ? `방 ${code} 입장 완료! 친구들과 같은 종이에서 바로 만나요`
+          : `방 ${code}에 입장했어요! 친구도 ${code}을 치면 다 같이 모여요`
+      );
+    } finally {
+      if (triggerBtn) {
+        triggerBtn.disabled = false;
+        triggerBtn.textContent = prevText;
+      }
+    }
+  };
+
+  $('btn-invite-join-go').addEventListener('click', () => {
+    sfx.tap();
+    joinByRoomCode($('invite-join-input').value, $('btn-invite-join-go'));
+  });
+  $('invite-join-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      joinByRoomCode($('invite-join-input').value, $('btn-invite-join-go'));
+    }
+  });
+
   const copyInviteLink = async (useNative = false) => {
     const url = $('invite-url-input').value;
     if (!url) return;
@@ -1133,7 +1253,7 @@ function bindEvents() {
       try {
         await navigator.share({
           title: `종이게임 같이하자! (방 ${room.code})`,
-          text: `"${state.currentMap?.title || '종이게임'}" 같이 플레이해요! 방 코드: ${room.code}`,
+          text: `"${state.currentMap?.title || '종이게임'}" 같이 플레이해요! 방 번호: ${room.code}`,
           url
         });
         return;
@@ -1162,24 +1282,18 @@ function bindEvents() {
     sfx.tap();
     $('join-code-input').value = '';
     $('modal-join').classList.remove('hidden');
+    setTimeout(() => $('join-code-input').focus(), 60);
   });
   $('btn-join-close').addEventListener('click', () => $('modal-join').classList.add('hidden'));
-  $('btn-join-confirm').addEventListener('click', async () => {
-    const code = $('join-code-input').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (code.length < 4) {
-      showToast('4자리 방 코드를 입력해 주세요!');
-      return;
+  $('btn-join-confirm').addEventListener('click', () => {
+    sfx.tap();
+    joinByRoomCode($('join-code-input').value, $('btn-join-confirm'));
+  });
+  $('join-code-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      joinByRoomCode($('join-code-input').value, $('btn-join-confirm'));
     }
-    const info = await room.fetchRoomInfo(code);
-    const targetMap = info && info.map ? sanitizeMap(info.map) : null;
-    if (!targetMap) {
-      showToast(room.online ? '그런 방이 없어요. 코드를 확인해 주세요!' : '지금은 초대 링크로만 들어갈 수 있어요!');
-      return;
-    }
-    $('modal-join').classList.add('hidden');
-    await openPlay(targetMap, { fromEditor: false });
-    await room.joinRoom(code, targetMap);
-    showToast(`방 ${code}에 입장했어요! 이모티콘으로 인사해 보세요`);
   });
 
   // 모달 바깥 클릭 닫기
@@ -1204,21 +1318,49 @@ async function boot() {
   let sharedMap = await loadMapFromUrl();
   await refreshList();
 
-  if (!sharedMap && roomCode) {
-    const info = await room.fetchRoomInfo(roomCode);
-    if (info && info.map) sharedMap = sanitizeMap(info.map);
+  let hasHostMap = Boolean(sharedMap);
+  let roomMaxPlayers = MAX_ROOM_PLAYERS;
+  let roomFull = false;
+  let roomCount = 0;
+
+  if (roomCode) {
+    const info = await room.fetchRoomInfo(roomCode, { waitMs: 2200 });
+    if (info && info.full) {
+      roomFull = true;
+      roomMaxPlayers = info.maxPlayers || MAX_ROOM_PLAYERS;
+      roomCount = info.count || roomMaxPlayers;
+    } else if (info) {
+      roomMaxPlayers = info.maxPlayers || MAX_ROOM_PLAYERS;
+      if (!sharedMap) {
+        const resolved = resolveRoomMap(info, state.maps);
+        if (resolved) {
+          sharedMap = resolved;
+          hasHostMap = true;
+        }
+      }
+    }
+    if (!sharedMap && !roomFull && state.maps[0]) {
+      sharedMap = state.maps[0];
+    }
   }
 
   if (sharedMap) {
     await openPlay(sharedMap, { fromEditor: false });
     if (roomCode) {
-      await room.joinRoom(roomCode, sharedMap);
-      showToast(`방 ${roomCode}에 입장했어요! 친구들과 같이 플레이해요`);
+      if (roomFull) {
+        showToast(`방 ${roomCode} 정원이 가득 찼어요! (${roomCount}/${roomMaxPlayers}명) 혼자 플레이할 수 있어요`);
+      } else {
+        await room.joinRoom(roomCode, sharedMap, { hasHostMap, maxPlayers: roomMaxPlayers });
+        showToast(`방 ${roomCode}에 입장했어요! 친구들과 같이 플레이해요`);
+      }
     } else {
       showToast(`"${sharedMap.title}" 공유 맵을 불러왔어요!`);
     }
   } else {
     switchView('list');
+    if (roomFull) {
+      showToast(`방 ${roomCode} 정원이 가득 찼어요! (${roomCount}/${roomMaxPlayers}명)`);
+    }
   }
 }
 
