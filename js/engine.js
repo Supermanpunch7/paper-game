@@ -7,10 +7,10 @@ import {
   PAPER_W, PAPER_H, MARGIN_L, MARGIN_R, MARGIN_T, MARGIN_B,
   drawPaperBase, drawWall, getWallRect, isWallSolidAt,
   drawObstacleTrack, drawObstacle, drawBullet, drawGimmick,
-  drawStartFlag, drawBoss, drawPlayer, drawParticles, getObstaclePos,
+  drawStartFlag, drawBoss, drawPlayer, drawSkillRing, drawParticles, getObstaclePos,
   drawPeerAvatar, drawSpeechBubble, drawEnemy, drawHeroShot
-} from './sketch.js?v=2.6';
-import { sfx } from './sfx.js?v=2.6';
+} from './sketch.js?v=2.7';
+import { sfx } from './sfx.js?v=2.7';
 
 const PLAYER_WALL_R = 13;
 const PLAYER_HIT_R = 10;
@@ -30,13 +30,15 @@ function circleRectOverlap(cx, cy, r, rect) {
 }
 
 export class GameEngine {
-  constructor(canvas, { onHud, onHit, onBanner, onClear } = {}) {
+  constructor(canvas, { onHud, onHit, onBanner, onClear, onPushPeer, onSkill } = {}) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.onHud = onHud || (() => {});
     this.onHit = onHit || (() => {});
     this.onBanner = onBanner || (() => {});
     this.onClear = onClear || (() => {});
+    this.onPushPeer = onPushPeer || (() => {});
+    this.onSkill = onSkill || (() => {});
 
     this.map = null;
     this.rafId = 0;
@@ -70,11 +72,23 @@ export class GameEngine {
     this.dragging = false;
     this.activePointerId = null;
     this.lastPtr = null;
+    this.ptrDownPos = null;
+    this.ptrDownAt = 0;
+    this.ptrMovedDist = 0;
     this.pendingDx = 0;
     this.pendingDy = 0;
     this.hasMovedOnce = false;
     this.pad = { left: false, right: false, up: false, down: false, jump: false };
     this.jumpQueued = false;
+
+    // 오징어땅콩식 특기(분홍 테두리 + 빨간 점 터뜨리기) & 친구 밀기 물리
+    this.myName = '';
+    this.skillMaxCd = 4.0;
+    this.skillCd = 0;
+    this.knockVx = 0;
+    this.knockVy = 0;
+    this.skillRings = [];
+    this.pushCd = new Map();
 
     // 동적 전투·유즈맵 런타임 상태
     this.followPos = new Map();
@@ -106,9 +120,128 @@ export class GameEngine {
     this._bindInput();
   }
 
+  setMyProfile(name) {
+    this.myName = String(name || '').trim().slice(0, 12);
+  }
   setPeers(peers) { this.peers = Array.isArray(peers) ? peers : []; }
   setMyEmote(emoteId) { this.myEmote = emoteId || ''; this.myEmoteAt = emoteId ? Date.now() : 0; }
   getPlayerState() { return { x: this.player.x, y: this.player.y, cleared: this.cleared }; }
+
+  // 오징어땅콩 특기: 분홍 테두리 빨간 점이 톡! 터지며 주변 친구·적·총알을 강력하게 밀어냄
+  triggerSkill() {
+    if (!this.map || !this.running || this.cleared) return false;
+    if (this.skillCd > 0) {
+      this.onBanner(`특기 충전 중 (${Math.ceil(this.skillCd)}초)`);
+      return false;
+    }
+
+    this.skillCd = this.skillMaxCd;
+    this.hasMovedOnce = true;
+    this.shake = 5.5;
+    sfx.skillPop();
+    try { if (navigator.vibrate) navigator.vibrate(24); } catch {}
+
+    const px = this.player.x;
+    const py = this.player.y;
+    const radius = 122;
+
+    this.skillRings.push({ x: px + 14, y: py - 14, r0: 4, r1: 32, life: 0.24, maxLife: 0.24, color: '#ff1e42', lw: 4.5 });
+    this.skillRings.push({ x: px, y: py, r0: 14, r1: radius, life: 0.38, maxLife: 0.38, color: '#ff4d8d', fill: '#ff7aa8', lw: 6 });
+    this.skillRings.push({ x: px, y: py, r0: 10, r1: radius * 0.78, life: 0.32, maxLife: 0.32, color: '#ffca28', lw: 4 });
+    this._spawnSkillBurst(px + 14, py - 14, 10);
+    this._spawnSkillBurst(px, py, 16);
+
+    let pushedFriends = 0;
+    for (const peer of this.peers) {
+      const dx = peer.x - px;
+      const dy = peer.y - py;
+      const d = Math.hypot(dx, dy);
+      if (d <= radius) {
+        const ux = d > 0.5 ? dx / d : Math.cos(Math.random() * Math.PI * 2);
+        const uy = d > 0.5 ? dy / d : Math.sin(Math.random() * Math.PI * 2);
+        const power = 320 * (1 - (d / radius) * 0.35);
+        this.onPushPeer({ targetPid: peer.pid, vx: ux * power, vy: uy * power, kind: 'skill' });
+        if (this.peerDrawPos && this.peerDrawPos.has(peer.pid)) {
+          const dp = this.peerDrawPos.get(peer.pid);
+          dp.x = clamp(dp.x + ux * 26, MARGIN_L + 16, MARGIN_R - 16);
+          dp.y = clamp(dp.y + uy * 26, MARGIN_T + 16, MARGIN_B - 16);
+        }
+        pushedFriends += 1;
+      }
+    }
+
+    for (const e of this.enemies) {
+      const dx = e.x - px;
+      const dy = e.y - py;
+      const d = Math.hypot(dx, dy);
+      if (d <= radius) {
+        const ux = d > 0.5 ? dx / d : 0;
+        const uy = d > 0.5 ? dy / d : -1;
+        e.x = clamp(e.x + ux * 46, MARGIN_L + 14, MARGIN_R - 14);
+        e.y = clamp(e.y + uy * 46, MARGIN_T + 14, MARGIN_B - 14);
+        e.slow = Math.max(e.slow || 0, 1.4);
+      }
+    }
+    for (let i = this.bullets.length - 1; i >= 0; i--) {
+      if (Math.hypot(this.bullets[i].x - px, this.bullets[i].y - py) <= radius) {
+        this._spawnSkillBurst(this.bullets[i].x, this.bullets[i].y, 4);
+        this.bullets.splice(i, 1);
+      }
+    }
+
+    this.onSkill({ x: px, y: py });
+    this.onBanner(pushedFriends > 0 ? `특기 팡! ${pushedFriends}명 밀치기!` : '특기 팡! 밀기 파동!');
+    this._emitHud();
+    return true;
+  }
+
+  applyRemotePush({ vx = 0, vy = 0, byName = '친구', kind = 'bump' } = {}) {
+    if (!this.map || !this.running || this.cleared) return;
+    this.knockVx = clamp(this.knockVx + (Number(vx) || 0), -380, 380);
+    this.knockVy = clamp(this.knockVy + (Number(vy) || 0), -380, 380);
+    this.hasMovedOnce = true;
+    this.shake = kind === 'skill' ? 5.0 : 3.0;
+    if (kind === 'skill') {
+      sfx.skillPop();
+      this.skillRings.push({ x: this.player.x, y: this.player.y, r0: 10, r1: 52, life: 0.28, maxLife: 0.28, color: '#ff4d8d', lw: 4 });
+      this._spawnSkillBurst(this.player.x, this.player.y, 10);
+      this.onBanner(`${byName}님의 특기 밀기!`);
+    } else {
+      sfx.pushBump();
+      this.skillRings.push({ x: this.player.x, y: this.player.y, r0: 8, r1: 36, life: 0.22, maxLife: 0.22, color: '#ffca28', lw: 3.5 });
+      this._spawnBurst(this.player.x, this.player.y, 'coin');
+      this.onBanner(`${byName}님이 밀었어요!`);
+    }
+    try { if (navigator.vibrate) navigator.vibrate(18); } catch {}
+  }
+
+  spawnRemoteSkill({ x, y } = {}) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    sfx.skillPop();
+    this.skillRings.push({ x, y, r0: 14, r1: 118, life: 0.36, maxLife: 0.36, color: '#ff4d8d', fill: '#ff7aa8', lw: 5.5 });
+    this.skillRings.push({ x, y, r0: 10, r1: 86, life: 0.30, maxLife: 0.30, color: '#ffca28', lw: 3.5 });
+    this._spawnSkillBurst(x, y, 12);
+  }
+
+  _spawnSkillBurst(x, y, count = 12) {
+    const colors = ['#ff1e42', '#ff4d8d', '#ff85b3', '#ffca28', '#ffffff'];
+    for (let i = 0; i < count; i++) {
+      const a = (Math.PI * 2 * i) / count + Math.random() * 0.45;
+      const spd = 75 + Math.random() * 155;
+      const life = 0.28 + Math.random() * 0.28;
+      this.particles.push({
+        x, y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd - 15,
+        life, maxLife: life,
+        color: colors[i % colors.length],
+        size: 3.5 + Math.random() * 3.5,
+        shape: i % 3 === 0 ? 'confetti' : 'dot',
+        rot: Math.random() * 6,
+        vrot: (Math.random() - 0.5) * 14
+      });
+    }
+  }
 
   _resizeCanvas() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -198,11 +331,21 @@ export class GameEngine {
       if (!this.running || this.cleared) return;
       e.preventDefault();
       if (this.activePointerId !== null) return;
+      const p = this._toPaperCoords(e.clientX, e.clientY);
+
+      // 분홍 테두리 빨간 점을 직접 톡! 누르면 즉시 터지며 특기 발동!
+      if (this.skillCd <= 0 && Math.hypot(p.x - (this.player.x + 14), p.y - (this.player.y - 14)) <= 20) {
+        this.triggerSkill();
+        return;
+      }
+
       this.activePointerId = e.pointerId;
       try { c.setPointerCapture(e.pointerId); } catch {}
-      const p = this._toPaperCoords(e.clientX, e.clientY);
       this.dragging = true;
       this.lastPtr = p;
+      this.ptrDownPos = p;
+      this.ptrDownAt = performance.now();
+      this.ptrMovedDist = 0;
       this.pendingDx = 0;
       this.pendingDy = 0;
       this.hasMovedOnce = true;
@@ -217,6 +360,7 @@ export class GameEngine {
       if (this.lastPtr) {
         const dx = p.x - this.lastPtr.x;
         const dy = p.y - this.lastPtr.y;
+        this.ptrMovedDist += Math.hypot(dx, dy);
         this.pendingDx += dx;
         this.pendingDy += dy;
         if (this.map && this.map.mode === 'jump' && dy < -14) this.jumpQueued = true;
@@ -226,9 +370,21 @@ export class GameEngine {
 
     const onUp = (e) => {
       if (e.pointerId !== this.activePointerId) return;
+      // 캐릭터를 톡 누르면(드래그 거의 없음) 빨간 점이 터지며 특기 발동!
+      if (
+        e.type === 'pointerup'
+        && this.skillCd <= 0
+        && this.ptrDownPos
+        && this.ptrMovedDist < 12
+        && performance.now() - this.ptrDownAt < 280
+        && Math.hypot(this.ptrDownPos.x - this.player.x, this.ptrDownPos.y - this.player.y) <= 34
+      ) {
+        this.triggerSkill();
+      }
       this.dragging = false;
       this.activePointerId = null;
       this.lastPtr = null;
+      this.ptrDownPos = null;
       this.pendingDx = 0;
       this.pendingDy = 0;
     };
@@ -242,6 +398,10 @@ export class GameEngine {
       if (e.key === ' ' || e.key.startsWith('Arrow')) {
         e.preventDefault();
         if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+      }
+      if (e.key === ' ' && (!this.map || this.map.mode !== 'jump')) {
+        this.triggerSkill();
+        return;
       }
       if (['ArrowLeft', 'a', 'A'].includes(e.key)) { this.pad.left = true; this.hasMovedOnce = true; }
       if (['ArrowRight', 'd', 'D'].includes(e.key)) { this.pad.right = true; this.hasMovedOnce = true; }
@@ -271,12 +431,17 @@ export class GameEngine {
     this.cleared = false;
     this.hasMovedOnce = false;
     this.particles = [];
+    this.skillRings = [];
     this.trail = [];
     this.bullets = [];
     this.heroShots = [];
     this.enemies = [];
     this.runtimeAllies = [];
     this.shake = 0;
+    this.skillCd = 0;
+    this.knockVx = 0;
+    this.knockVy = 0;
+    this.pushCd.clear();
     this.collectedIds = new Set();
     this.unlockedDoors = false;
     this.activeCheckpointId = null;
@@ -398,7 +563,10 @@ export class GameEngine {
       gold: this.gold,
       heroLv: this.heroLv,
       buildTower: Boolean(this.map && this.map.buildTower),
-      baseHp: this._hasBase() ? this.baseHp : null
+      baseHp: this._hasBase() ? this.baseHp : null,
+      skillReady: this.skillCd <= 0,
+      skillCd: this.skillCd,
+      skillRatio: clamp(1 - this.skillCd / this.skillMaxCd, 0, 1)
     });
   }
 
@@ -1062,6 +1230,45 @@ export class GameEngine {
     }
   }
 
+  _updatePeerPush(dt) {
+    if (!this.hasMovedOnce || !this.peers.length) return;
+    const mode = (this.map && this.map.mode) || 'drag';
+    const mvx = mode === 'drag' ? this.player.vx / dt : this.player.vx;
+    const mvy = mode === 'drag' ? this.player.vy / dt : this.player.vy;
+    const mspd = Math.hypot(mvx, mvy);
+    if (mspd < 28) return;
+
+    const now = performance.now();
+    for (const peer of this.peers) {
+      const dx = peer.x - this.player.x;
+      const dy = peer.y - this.player.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 30 && d > 0.5) {
+        const ux = dx / d;
+        const uy = dy / d;
+        if (mvx * ux + mvy * uy <= 16) continue;
+        if (now - (this.pushCd.get(peer.pid) || 0) < 460) continue;
+        this.pushCd.set(peer.pid, now);
+        const power = clamp(155 + mspd * 0.35, 165, 250);
+        this.onPushPeer({ targetPid: peer.pid, vx: ux * power, vy: uy * power, kind: 'bump' });
+        if (this.peerDrawPos && this.peerDrawPos.has(peer.pid)) {
+          const dp = this.peerDrawPos.get(peer.pid);
+          dp.x = clamp(dp.x + ux * 18, MARGIN_L + 16, MARGIN_R - 16);
+          dp.y = clamp(dp.y + uy * 18, MARGIN_T + 16, MARGIN_B - 16);
+        }
+        this.knockVx -= ux * 36;
+        this.knockVy -= uy * 36;
+        sfx.pushBump();
+        this.skillRings.push({
+          x: (this.player.x + peer.x) * 0.5,
+          y: (this.player.y + peer.y) * 0.5,
+          r0: 4, r1: 28, life: 0.2, maxLife: 0.2, color: '#ffca28', lw: 3.5
+        });
+        this._spawnBurst((this.player.x + peer.x) * 0.5, (this.player.y + peer.y) * 0.5, 'coin');
+      }
+    }
+  }
+
   _update(dt) {
     if (!this.map) return;
     this.time += dt;
@@ -1070,6 +1277,7 @@ export class GameEngine {
     if (this.portalCd > 0) this.portalCd = Math.max(0, this.portalCd - dt);
     if (this.springAnim > 0) this.springAnim = Math.max(0, this.springAnim - dt);
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 28);
+    if (this.skillCd > 0) this.skillCd = Math.max(0, this.skillCd - dt);
 
     const solids = this._getActiveSolids();
     const mode = this.map.mode || 'drag';
@@ -1142,6 +1350,20 @@ export class GameEngine {
         this._moveSubstepped(this.player.vx * dt, this.player.vy * dt, solids, 'space');
       }
 
+      // 친구에게 밀린 반동 물리 적용 (벽 충돌 안전 처리)
+      if (Math.hypot(this.knockVx, this.knockVy) > 4) {
+        this._moveSubstepped(this.knockVx * dt, this.knockVy * dt, solids, 'drag');
+        const damp = Math.pow(0.035, dt);
+        this.knockVx *= damp;
+        this.knockVy *= damp;
+      } else {
+        this.knockVx = 0;
+        this.knockVy = 0;
+      }
+
+      // 가까이 간 친구 밀기 판정
+      this._updatePeerPush(dt);
+
       if (!this.cleared) this._checkGimmicksAndHazards();
 
       if (Math.hypot(this.player.vx, this.player.vy) > 1.3) {
@@ -1155,6 +1377,10 @@ export class GameEngine {
     for (let i = this.trail.length - 1; i >= 0; i--) {
       this.trail[i].life -= dt;
       if (this.trail[i].life <= 0) this.trail.splice(i, 1);
+    }
+    for (let i = this.skillRings.length - 1; i >= 0; i--) {
+      this.skillRings[i].life -= dt;
+      if (this.skillRings[i].life <= 0) this.skillRings.splice(i, 1);
     }
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
@@ -1251,6 +1477,9 @@ export class GameEngine {
       drawBoss(ctx, bossDraw, this.time, { themeId, highlight: nearBoss, posOverride: bp });
     }
 
+    // 특기 충격파 & 밀기 링 이펙트
+    for (const ring of this.skillRings) drawSkillRing(ctx, ring);
+
     // 함께 접속한 친구들 (최대 6명 친구 전원 부드러운 보간 + 출발선 겹침 방지 간격!)
     if (!this.peerDrawPos) this.peerDrawPos = new Map();
     const activePids = new Set();
@@ -1282,13 +1511,16 @@ export class GameEngine {
       if (!activePids.has(pid)) this.peerDrawPos.delete(pid);
     }
 
-    // 주인공
+    // 주인공 (내 이름표 + 오징어땅콩식 분홍 테두리 게이지 & 빨간 점!)
     drawPlayer(ctx, this.player.x, this.player.y, this.time, {
       dragging: this.dragging,
       hurt: this.hurtTimer,
       vx: this.player.vx,
       hasShield: this.hasShield,
-      themeId
+      themeId,
+      name: this.myName,
+      skillRatio: clamp(1 - this.skillCd / this.skillMaxCd, 0, 1),
+      skillReady: this.skillCd <= 0
     });
 
     // 친구 말풍선은 모든 캐릭터 위에 또렷하게 표시

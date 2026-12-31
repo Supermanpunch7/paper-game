@@ -231,12 +231,30 @@ export default async function handler(req, res) {
         }
 
         await saveRoom(room);
+        const recentEvents = Array.isArray(room.events)
+          ? room.events.filter((ev) => now - (ev.at || 0) <= 5000)
+          : [];
         return sendJson(res, 200, {
           code: room.code,
           maxPlayers,
           peers: Object.values(room.peers),
+          events: recentEvents,
           persistent
         });
+      }
+
+      if (action === 'event') {
+        const code = cleanCode(body.code || codeParam);
+        const ev = body.event;
+        if (!code || !ev || typeof ev !== 'object') return sendJson(res, 400, { error: 'invalid_event' });
+        if (ev.t !== 'push' && ev.t !== 'skill') return sendJson(res, 400, { error: 'unsupported_event' });
+        const room = await getRoom(code);
+        if (!room) return sendJson(res, 404, { error: 'room_not_found' });
+        const list = Array.isArray(room.events) ? room.events.filter((x) => now - (x.at || 0) <= 6000) : [];
+        list.push({ ...ev, at: now });
+        room.events = list.slice(-24);
+        await saveRoom(room);
+        return sendJson(res, 200, { ok: true });
       }
 
       if (action === 'leave') {

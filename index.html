@@ -6,17 +6,17 @@
   <title>종이게임 — 내 손으로 만드는 종이 게임 스튜디오</title>
   <meta name="description" content="흰 종이 위에 연필로 그린 듯한 나만의 게임을 만들고 링크로 친구에게 바로 공유해 보세요! 점프 오비·미로·탄막 생존·AI 자동 배치 지원." />
   <meta name="theme-color" content="#3b2414" />
-  <link rel="icon" href="./icon-192.png?v=2.6" type="image/png" sizes="192x192" />
-  <link rel="apple-touch-icon" href="./icon-192.png?v=2.6" sizes="192x192" />
-  <link rel="manifest" href="./manifest.webmanifest?v=2.6" />
+  <link rel="icon" href="./icon-192.png?v=2.7" type="image/png" sizes="192x192" />
+  <link rel="apple-touch-icon" href="./icon-192.png?v=2.7" sizes="192x192" />
+  <link rel="manifest" href="./manifest.webmanifest?v=2.7" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <link rel="stylesheet" href="./style.css?v=2.6" />
+  <link rel="stylesheet" href="./style.css?v=2.7" />
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('./sw.js?v=2.6').catch(function () {});
+        navigator.serviceWorker.register('./sw.js?v=2.7').catch(function () {});
       });
     }
   </script>
@@ -231,7 +231,7 @@
       <section id="view-list" class="view active" aria-label="종이게임 맵 목록">
         <header class="list-header wood-bar">
           <div class="brand-wrap">
-            <img src="./icon-192.png?v=2.6" alt="종이게임" class="brand-badge" style="padding:0;object-fit:cover;" />
+            <img src="./icon-192.png?v=2.7" alt="종이게임" class="brand-badge" style="padding:0;object-fit:cover;" />
             <div class="brand-text">
               <h1>종이게임</h1>
               <p>스튜디오 <span class="app-version"></span></p>
@@ -302,6 +302,10 @@
             <canvas id="play-canvas"></canvas>
             <div id="play-banner" class="play-banner hidden" role="status"></div>
             <div id="play-hint" class="play-hint">손가락으로 끌어서 클리어!</div>
+            <button id="btn-skill-pop" class="skill-pop-btn ready" type="button" aria-label="특기 밀기 발동">
+              <i class="skill-red-dot"></i>
+              <span id="skill-pop-txt">특기</span>
+            </button>
           </div>
         </div>
 
@@ -759,7 +763,7 @@
 
       <!-- 상단 인앱 알림바 -->
       <button id="notif-bar" class="notif-bar hidden" type="button" aria-live="polite">
-        <img src="./icon-192.png?v=2.6" alt="" class="notif-bar-icon" />
+        <img src="./icon-192.png?v=2.7" alt="" class="notif-bar-icon" />
         <div class="notif-bar-body">
           <strong id="notif-bar-title">종이게임</strong>
           <span id="notif-bar-msg">새 알림이 도착했어요</span>
@@ -771,6 +775,6 @@
     </div>
   </main>
 
-  <script type="module" src="./js/app.js?v=2.6"></script>
+  <script type="module" src="./js/app.js?v=2.7"></script>
 </body>
 </html>

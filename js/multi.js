@@ -1,13 +1,13 @@
-// 종이게임 실시간 멀티플레이 방 클라이언트 (v2.6)
+// 종이게임 실시간 멀티플레이 방 클라이언트 (v2.7)
 // - 4자리 숫자 방 코드만으로 서로 다른 폰(SKT/KT/LGU+/Wi-Fi) 즉시 실시간 연결!
 // - 방장 최대 인원 제한 설정 (2~7명) + 정원 초과 자동 차단
-// - 모든 접속 친구 실시간 위치 보간·이모티콘 동기화
+// - 모든 접속 친구 실시간 위치 보간·이모티콘·밀기·특기 파동 동기화
 // - 3중 전송 계층:
 //   1) MQTT 3.1.1 over WSS 3-브로커 풀메시 (GitHub Pages 정적 호스팅에서도 100% 실시간 동작)
 //   2) Vercel /api/room (Vercel 배포·로컬 서버 환경 병행 지원)
 //   3) BroadcastChannel (같은 기기 탭 간 오프라인 폴백)
 
-import { encodeMapToParam, decodeMapFromParam, sanitizeMap } from './store.js?v=2.6';
+import { encodeMapToParam, decodeMapFromParam, sanitizeMap } from './store.js?v=2.7';
 
 const KEY_PID = 'paper_game_pid_v1';
 const KEY_NAME = 'paper_game_nick_v1';
@@ -313,7 +313,7 @@ function packMapMeta(map, hostPid, maxPlayers, count = 1) {
 }
 
 export class RoomClient {
-  constructor({ onPeers, onStatus, onPeerEmote, onRoomMap, onFull, getMyState } = {}) {
+  constructor({ onPeers, onStatus, onPeerEmote, onRoomMap, onFull, onPushed, onPeerSkill, getMyState } = {}) {
     this.pid = getOrCreatePid();
     this.name = getPlayerName();
     this.color = getPlayerColor();
@@ -322,6 +322,8 @@ export class RoomClient {
     this.onPeerEmote = onPeerEmote || (() => {});
     this.onRoomMap = onRoomMap || (() => {});
     this.onFull = onFull || (() => {});
+    this.onPushed = onPushed || (() => {});
+    this.onPeerSkill = onPeerSkill || (() => {});
     this.getMyState = getMyState || null;
 
     this.code = '';
@@ -423,6 +425,55 @@ export class RoomClient {
   getMyEmote() {
     if (this.myEmote && Date.now() - this.myEmoteAt < 3800) return this.myEmote;
     return '';
+  }
+
+  sendPush({ targetPid, vx, vy, kind = 'bump' } = {}) {
+    if (!this.code || !targetPid) return;
+    const payload = {
+      t: 'push',
+      mid: this._nextMid(),
+      code: this.code,
+      pid: this.pid,
+      byName: this.name,
+      targetPid,
+      vx: Math.round(Number(vx) || 0),
+      vy: Math.round(Number(vy) || 0),
+      kind: kind === 'skill' ? 'skill' : 'bump'
+    };
+    if (this.bc) {
+      try { this.bc.postMessage(payload); } catch {}
+    }
+    this._mqttPublish(this._roomTopic(this.code), payload, false);
+    if (this.apiAvailable === true) {
+      this._tryApi('./api/room?action=event', {
+        method: 'POST',
+        body: JSON.stringify({ code: this.code, event: payload })
+      }, 1200).catch(() => {});
+    }
+  }
+
+  sendSkill({ x, y } = {}) {
+    if (!this.code) return;
+    const payload = {
+      t: 'skill',
+      mid: this._nextMid(),
+      code: this.code,
+      pid: this.pid,
+      name: this.name,
+      color: this.color,
+      x: Math.round(Number(x) || this.lastPos.x),
+      y: Math.round(Number(y) || this.lastPos.y)
+    };
+    if (this.bc) {
+      try { this.bc.postMessage(payload); } catch {}
+    }
+    this._mqttPublish(this._roomTopic(this.code), payload, false);
+    if (this.apiAvailable === true) {
+      this._tryApi('./api/room?action=event', {
+        method: 'POST',
+        body: JSON.stringify({ code: this.code, event: payload })
+      }, 1200).catch(() => {});
+    }
   }
 
   sendEmote(emoteId) {
@@ -1080,6 +1131,27 @@ export class RoomClient {
       return;
     }
 
+    if (msg.t === 'push' && msg.targetPid === this.pid) {
+      this.onPushed({
+        vx: Number(msg.vx) || 0,
+        vy: Number(msg.vy) || 0,
+        byName: String(msg.byName || '친구').slice(0, 12),
+        kind: msg.kind === 'skill' ? 'skill' : 'bump'
+      });
+      return;
+    }
+
+    if (msg.t === 'skill') {
+      this.onPeerSkill({
+        pid: msg.pid,
+        name: String(msg.name || '친구').slice(0, 12),
+        color: msg.color || '#ff4d8d',
+        x: Number(msg.x),
+        y: Number(msg.y)
+      });
+      return;
+    }
+
     if (msg.t === 'emote' && msg.pid && msg.pid !== this.pid && msg.emote) {
       const cur = this.peerMap.get(msg.pid) || {
         pid: msg.pid,
@@ -1205,6 +1277,11 @@ export class RoomClient {
       if (p.emote && p.emoteAt && p.emoteAt !== this.seenEmoteAt.get(p.pid)) {
         this.seenEmoteAt.set(p.pid, p.emoteAt);
         this.onPeerEmote(p.name, p.emote);
+      }
+    }
+    if (Array.isArray(data.events)) {
+      for (const ev of data.events) {
+        this._handleIncoming(this._roomTopic(this.code), ev);
       }
     }
     this._pruneAndEmitPeers();

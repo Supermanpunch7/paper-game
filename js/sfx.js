@@ -319,6 +319,18 @@ class SoundFX {
     src.start(now);
   }
 
+  skillPop() {
+    // 오징어땅콩 빨간 점 톡! 터지며 밀어내는 쾌감 효과음
+    this._tone('sine', 560, 1180, 0.09, 0.18, 0);
+    this._tone('triangle', 260, 76, 0.18, 0.22, 0.02);
+    this._tone('sine', 784, 1046.5, 0.14, 0.14, 0.06);
+  }
+
+  pushBump() {
+    this._tone('triangle', 240, 110, 0.11, 0.19, 0);
+    this._tone('sine', 420, 560, 0.07, 0.11, 0.02);
+  }
+
   clear() {
     const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((f, i) => this._tone('triangle', f, f, i === 3 ? 0.34 : 0.15, 0.17, i * 0.085));

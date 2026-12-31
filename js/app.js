@@ -1,18 +1,18 @@
 // 종이게임 스튜디오 메인 컨트롤러 (맵 목록 / 플레이 / 스튜디오 에디터 / 종이색 / 규칙 / AI 자동 배치 / 공유)
 
-import { createBlankEditorMap } from './maps-seed.js?v=2.6';
-import { renderThumbnail, PAPER_THEMES, getTheme, EMOTE_LIST } from './sketch.js?v=2.6';
-import { GameEngine } from './engine.js?v=2.6';
-import { MapEditor } from './editor.js?v=2.6';
-import { generateAiMap, aiAutoPopulate } from './ai-builder.js?v=2.6';
-import { RoomClient, resolveRoomMap, MAX_ROOM_PLAYERS } from './multi.js?v=2.6';
-import { NotifyCenter } from './notify.js?v=2.6';
-import { sfx } from './sfx.js?v=2.6';
+import { createBlankEditorMap } from './maps-seed.js?v=2.7';
+import { renderThumbnail, PAPER_THEMES, getTheme, EMOTE_LIST } from './sketch.js?v=2.7';
+import { GameEngine } from './engine.js?v=2.7';
+import { MapEditor } from './editor.js?v=2.7';
+import { generateAiMap, aiAutoPopulate } from './ai-builder.js?v=2.7';
+import { RoomClient, resolveRoomMap, MAX_ROOM_PLAYERS } from './multi.js?v=2.7';
+import { NotifyCenter } from './notify.js?v=2.7';
+import { sfx } from './sfx.js?v=2.7';
 import {
   fetchAllMaps, loadMapFromUrl, publishMap, recordPlay, sanitizeMap,
   buildShareUrl, getMyMapIds, getSavedAuthor, setSavedAuthor,
   saveDraft, loadDraft, clearDraft
-} from './store.js?v=2.6';
+} from './store.js?v=2.7';
 
 const $ = (id) => document.getElementById(id);
 
@@ -181,6 +181,12 @@ const room = new RoomClient({
   onFull: ({ code, maxPlayers }) => {
     showToast(`방 ${code} 정원(${maxPlayers}명)이 가득 차서 입장할 수 없어요!`);
   },
+  onPushed: (ev) => {
+    engine.applyRemotePush(ev);
+  },
+  onPeerSkill: (ev) => {
+    engine.spawnRemoteSkill(ev);
+  },
   onStatus: (st) => {
     state.roomStatus = st;
     syncRoomUi();
@@ -305,10 +311,17 @@ function syncRoomUi() {
 const engine = new GameEngine($('play-canvas'), {
   onHud: ({
     tries, elapsedMs, started, coinsGot, coinsTotal, hasShield, winRule, surviveLeft,
-    kills = 0, killGoal = 15, gold = 0, heroLv = 1, buildTower = false, baseHp = null
+    kills = 0, killGoal = 15, gold = 0, heroLv = 1, buildTower = false, baseHp = null,
+    skillReady = true, skillCd = 0
   }) => {
     const ps = engine.getPlayerState();
     room.updateMyState(ps.x, ps.y, ps.cleared);
+
+    const skillBtn = $('btn-skill-pop');
+    if (skillBtn) {
+      skillBtn.classList.toggle('ready', Boolean(skillReady));
+      $('skill-pop-txt').textContent = skillReady ? '특기' : `${Math.ceil(skillCd)}`;
+    }
 
     $('play-tries').textContent = String(tries);
     $('play-time').textContent = winRule === 'survive'
@@ -345,6 +358,8 @@ const engine = new GameEngine($('play-canvas'), {
       }
     }
   },
+  onPushPeer: (ev) => room.sendPush(ev),
+  onSkill: (ev) => room.sendSkill(ev),
   onHit: (type) => {
     showPlayBanner(
       type === 'bomb' ? '펑! 폭탄이다!'
@@ -383,6 +398,7 @@ const engine = new GameEngine($('play-canvas'), {
     $('modal-clear').classList.remove('hidden');
   }
 });
+engine.setMyProfile(room.name);
 room.getMyState = () => engine.getPlayerState();
 
 engine.isPaused = () => Boolean(document.querySelector('.modal:not(.hidden):not(#modal-clear)'));
@@ -805,6 +821,10 @@ function bindEvents() {
   $('btn-ums-upgrade').addEventListener('click', () => {
     engine.upgradeHero();
   });
+  $('btn-skill-pop').addEventListener('click', (e) => {
+    e.stopPropagation();
+    engine.triggerSkill();
+  });
   $('btn-play-external').addEventListener('click', () => {
     sfx.tap();
     if (state.currentMap && state.currentMap.externalUrl) {
@@ -1158,6 +1178,7 @@ function bindEvents() {
 
   $('invite-nick-input').addEventListener('change', (e) => {
     room.setProfile(e.target.value);
+    engine.setMyProfile(room.name);
     syncRoomUi();
     showToast(`닉네임을 "${room.name}"(으)로 바꿨어요!`);
   });

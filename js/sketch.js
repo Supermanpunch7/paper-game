@@ -1065,7 +1065,10 @@ export function drawHeroShot(ctx, b) {
   ctx.restore();
 }
 
-export function drawPlayer(ctx, x, y, t, { dragging = false, hurt = 0, vx = 0, hasShield = false, themeId = 'white' } = {}) {
+export function drawPlayer(ctx, x, y, t, {
+  dragging = false, hurt = 0, vx = 0, hasShield = false, themeId = 'white',
+  name = '', skillRatio = 1, skillReady = false
+} = {}) {
   const theme = getTheme(themeId);
   const INK = '#241e1a';
   ctx.save();
@@ -1079,7 +1082,33 @@ export function drawPlayer(ctx, x, y, t, { dragging = false, hurt = 0, vx = 0, h
   ctx.ellipse(2, 13 + lift * 0.6, dragging ? 13 : 11, 4.5, 0, 0, Math.PI * 2);
   ctx.fill();
 
+  ctx.save();
   ctx.translate(0, -lift);
+
+  // 오징어땅콩식 특기 분홍 테두리 게이지 (몸을 감싼 분홍 선이 차오르고, 다 차면 빨간 점이 뜸!)
+  const ringR = skillReady ? 18.6 + Math.sin(t * 9) * 1.0 : 18.2;
+  ctx.strokeStyle = 'rgba(255, 92, 147, 0.22)';
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.arc(0, -1, ringR, 0, Math.PI * 2);
+  ctx.stroke();
+
+  if (skillRatio > 0.01) {
+    if (skillReady) {
+      ctx.strokeStyle = 'rgba(255, 77, 141, 0.30)';
+      ctx.lineWidth = 6.5;
+      ctx.beginPath();
+      ctx.arc(0, -1, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = skillReady ? '#ff4d8d' : '#ff7aa8';
+    ctx.lineWidth = 3.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(0, -1, ringR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, skillRatio));
+    ctx.stroke();
+  }
+
   const tilt = Math.max(-0.22, Math.min(0.22, vx * 0.025));
   ctx.rotate(tilt);
 
@@ -1141,17 +1170,76 @@ export function drawPlayer(ctx, x, y, t, { dragging = false, hurt = 0, vx = 0, h
     ctx.fillStyle = 'rgba(56, 189, 248, 0.18)';
     ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.arc(0, 0, 19.5 + Math.sin(t * 7) * 1.2, 0, Math.PI * 2);
+    ctx.arc(0, 0, 21.5 + Math.sin(t * 7) * 1.2, 0, Math.PI * 2);
     ctx.fill();
-    ctx.stroke();
-  } else if (dragging) {
-    ctx.strokeStyle = 'rgba(79, 149, 217, 0.65)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(0, 0, 18 + Math.sin(t * 10) * 1.2, 0, Math.PI * 2);
     ctx.stroke();
   }
 
+  ctx.restore();
+
+  // 특기 준비 완료 시 분홍 테두리 우상단에 톡 누를 빨간 점!
+  if (skillReady) {
+    const pulse = Math.sin(t * 11) * 0.9;
+    const dx = 14;
+    const dy = -14 - lift;
+    ctx.fillStyle = 'rgba(255, 30, 66, 0.28)';
+    ctx.beginPath();
+    ctx.arc(dx, dy, 8.8 + pulse, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#ff1e42';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(dx, dy, 5.6 + pulse * 0.45, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(dx - 1.7, dy - 1.7, 1.7, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 내 이름표 (황금 테두리로 친구와 구분되게 또렷하게 표시)
+  const label = String(name || '').trim().slice(0, 10);
+  if (label) {
+    ctx.globalAlpha = 1;
+    ctx.font = '900 9.5px "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
+    ctx.textAlign = 'center';
+    const tw = Math.min(76, ctx.measureText(label).width + 10);
+    const ty = 15 - lift * 0.35;
+    ctx.fillStyle = theme.dark ? 'rgba(255, 249, 223, 0.95)' : 'rgba(36, 30, 26, 0.88)';
+    ctx.strokeStyle = '#ffca28';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(-tw / 2, ty, tw, 13.5, 5.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = theme.dark ? '#241e1a' : '#ffefc0';
+    ctx.fillText(label, 0, ty + 10);
+  }
+
+  ctx.restore();
+}
+
+export function drawSkillRing(ctx, ring) {
+  const prog = 1 - Math.max(0, ring.life / ring.maxLife);
+  const r = ring.r0 + (ring.r1 - ring.r0) * (1 - Math.pow(1 - prog, 2.4));
+  const alpha = Math.max(0, (1 - prog) * 0.92);
+  ctx.save();
+  ctx.translate(ring.x, ring.y);
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = ring.color || '#ff4d8d';
+  ctx.lineWidth = Math.max(1.5, (ring.lw || 5) * (1 - prog * 0.65));
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.stroke();
+  if (ring.fill) {
+    ctx.fillStyle = ring.fill;
+    ctx.globalAlpha = alpha * 0.22;
+    ctx.fill();
+  }
   ctx.restore();
 }
 
