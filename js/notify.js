@@ -207,8 +207,8 @@ export class NotifyCenter {
         if (reg && reg.showNotification) {
           await reg.showNotification(title, {
             body,
-            icon: './icon-192.png?v=2.17',
-            badge: './badge-96.png?v=2.17',
+            icon: './icon-192.png?v=2.18',
+            badge: './badge-96.png?v=2.18',
             tag,
             renotify: true,
             vibrate: [80, 50, 80],

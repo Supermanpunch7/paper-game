@@ -9,8 +9,8 @@ import {
   drawObstacleTrack, drawObstacle, drawBullet, drawGimmick,
   drawStartFlag, drawBoss, drawPlayer, drawSkillRing, drawParticles, getObstaclePos,
   drawPeerAvatar, drawSpeechBubble, drawEnemy, drawHeroShot
-} from './sketch.js?v=2.17';
-import { sfx } from './sfx.js?v=2.17';
+} from './sketch.js?v=2.18';
+import { sfx } from './sfx.js?v=2.18';
 
 const PLAYER_WALL_R = 13;
 const PLAYER_HIT_R = 10;
@@ -93,6 +93,7 @@ export class GameEngine {
     this.knockVx = 0;
     this.knockVy = 0;
     this.skillRings = [];
+    this.floatTexts = [];
     this.pushCd = new Map();
 
     // 동적 전투·유즈맵 런타임 상태
@@ -294,6 +295,7 @@ export class GameEngine {
       if (bp && Math.hypot(bp.x - px, bp.y - py) <= radius + br) {
         this.bossHitFlash = 0.16;
         this._spawnBurst(bp.x, bp.y, 'coin');
+        this.floatTexts.push({ x: bp.x, y: bp.y - br - 8, text: '-4 팡!', color: '#ff3b6b', life: 0.85, maxLife: 0.85 });
         const dmg = 4;
         const handled = this.isMultiRoom
           ? this.onBossDamage({ dmg, x: bp.x, y: bp.y, maxHp: this.bossMaxHp, curHp: this.bossHp })
@@ -595,6 +597,7 @@ export class GameEngine {
     this.bossDead = false;
     this.bossHitFlash = 0;
     this.bossBumpCd = 0;
+    this.floatTexts = [];
     this.bossGen = 1;
     this.bossKiller = '';
     this.bossShotCd = 1.6;
@@ -994,35 +997,39 @@ export class GameEngine {
         if (cyc / period >= 0.78 && Math.abs(this.player.x - g.x) < w / 2 - 4 && Math.abs(this.player.y - g.y) < h / 2 - 4) {
           return this._triggerHit('pulse');
         }
-      } else if (g.type === 'coin' && d < PLAYER_WALL_R + 13) {
+      } else if (g.type === 'coin' && d < PLAYER_WALL_R + 17) {
         this.collectedIds.add(g.id);
         this.gold += 5;
         sfx.coin();
         this._spawnBurst(g.x, g.y, 'coin');
+        this.floatTexts.push({ x: g.x, y: g.y - 10, text: '+별!', color: '#f59e0b', life: 0.72, maxLife: 0.72 });
         this._emitHud();
         const c = this._getCoinCounts();
         if (winRule === 'coins' && c.total > 0 && c.got >= c.total) {
           this._triggerClear();
           return true;
         }
-      } else if (g.type === 'key' && d < PLAYER_WALL_R + 15) {
+      } else if (g.type === 'key' && d < PLAYER_WALL_R + 19) {
         this.collectedIds.add(g.id);
         this.unlockedDoors = true;
         sfx.unlock();
         this._spawnBurst(g.x, g.y, 'coin');
+        this.floatTexts.push({ x: g.x, y: g.y - 10, text: '열쇠!', color: '#eab308', life: 0.85, maxLife: 0.85 });
         this.onBanner('열쇠 획득! 잠긴 문이 열렸어요');
-      } else if (g.type === 'shield' && d < PLAYER_WALL_R + 14) {
+      } else if (g.type === 'shield' && d < PLAYER_WALL_R + 18) {
         this.collectedIds.add(g.id);
         this.hasShield = true;
         sfx.shield();
         this._spawnBurst(g.x, g.y, 'shield');
+        this.floatTexts.push({ x: g.x, y: g.y - 10, text: '방패!', color: '#2563eb', life: 0.85, maxLife: 0.85 });
         this.onBanner('보호 방패 장착!');
         this._emitHud();
-      } else if (g.type === 'checkpoint' && d < PLAYER_WALL_R + 16 && this.activeCheckpointId !== g.id) {
+      } else if (g.type === 'checkpoint' && d < PLAYER_WALL_R + 20 && this.activeCheckpointId !== g.id) {
         this.activeCheckpointId = g.id;
         this.spawn = { x: g.x, y: g.y };
         sfx.checkpoint();
         this._spawnBurst(g.x, g.y, 'shield');
+        this.floatTexts.push({ x: g.x, y: g.y - 14, text: '세이브!', color: '#16a34a', life: 0.9, maxLife: 0.9 });
         this.onBanner('체크포인트 저장!');
       } else if (g.type === 'portal' && this.portalLockId === g.id) {
         // 도착한 포탈은 한 번 벗어나야 다시 작동 (왔다 갔다 반복 방지)
@@ -1091,6 +1098,7 @@ export class GameEngine {
           const cy = bp.y + uy * br;
           this.skillRings.push({ x: cx, y: cy, r0: 6, r1: 42, life: 0.24, maxLife: 0.24, color: '#ffca28', fill: '#ff7a45', lw: 4.5 });
           this._spawnBurst(cx, cy, 'coin');
+          this.floatTexts.push({ x: cx, y: cy - 16, text: '-3 쿵!', color: '#ea580c', life: 0.85, maxLife: 0.85 });
           const dmg = 3;
           const handled = this.isMultiRoom
             ? this.onBossDamage({ dmg, x: cx, y: cy, maxHp: this.bossMaxHp, curHp: this.bossHp })
@@ -1493,6 +1501,11 @@ export class GameEngine {
     if (this.skillCd > 0) this.skillCd = Math.max(0, this.skillCd - dt);
     if (this.bossHitFlash > 0) this.bossHitFlash = Math.max(0, this.bossHitFlash - dt);
     if (this.bossBumpCd > 0) this.bossBumpCd = Math.max(0, this.bossBumpCd - dt);
+    for (let i = this.floatTexts.length - 1; i >= 0; i--) {
+      this.floatTexts[i].life -= dt;
+      this.floatTexts[i].y -= dt * 36;
+      if (this.floatTexts[i].life <= 0) this.floatTexts.splice(i, 1);
+    }
 
     const solids = this._getActiveSolids();
     const mode = this.map.mode || 'drag';
@@ -1696,10 +1709,46 @@ export class GameEngine {
       const nearBoss = Math.hypot(this.player.x - bp.x, this.player.y - bp.y) < 150;
       const bossDraw = { ...this.map.boss, hp: this.bossMaxHp, curHp: this.bossHp, hitFlash: this.bossHitFlash, dead: this.bossDead };
       drawBoss(ctx, bossDraw, this.time, { themeId, highlight: nearBoss, posOverride: bp });
+      if (nearBoss && !this.bossDead && this.bossHp > 0 && !this.cleared) {
+        const bob = Math.sin(this.time * 9) * 3;
+        const br = this.map.boss.r || 28;
+        ctx.save();
+        ctx.font = '900 13px "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const px = bp.x;
+        const py = bp.y - br - 40 + bob;
+        ctx.fillStyle = '#ffca28';
+        ctx.strokeStyle = '#241e1a';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.roundRect(px - 28, py - 12, 56, 24, 12);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#241e1a';
+        ctx.fillText('밀어!', px, py + 0.5);
+        ctx.restore();
+      }
     }
 
     // 특기 충격파 & 밀기 링 이펙트
     for (const ring of this.skillRings) drawSkillRing(ctx, ring);
+
+    // 팝업 텍스트 (-3 쿵!, -4 팡!, +별!, 세이브!)
+    for (const ft of this.floatTexts) {
+      const alpha = Math.max(0, Math.min(1, ft.life / (ft.maxLife * 0.45)));
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.font = '900 16px "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#ffffff';
+      ctx.strokeText(ft.text, ft.x, ft.y);
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, ft.x, ft.y);
+      ctx.restore();
+    }
 
     // 함께 접속한 친구들 (최대 6명 친구 전원 부드러운 보간 + 출발선 겹침 방지 간격!)
     if (!this.peerDrawPos) this.peerDrawPos = new Map();

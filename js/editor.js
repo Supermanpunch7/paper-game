@@ -4,9 +4,9 @@ import {
   PAPER_W, PAPER_H, MARGIN_L, MARGIN_R, MARGIN_T, MARGIN_B,
   drawPaperBase, drawWall, drawObstacleTrack, drawObstacle, drawGimmick,
   drawStartFlag, drawBoss
-} from './sketch.js?v=2.17';
-import { createFourFloorWalls } from './maps-seed.js?v=2.17';
-import { sfx } from './sfx.js?v=2.17';
+} from './sketch.js?v=2.18';
+import { createFourFloorWalls } from './maps-seed.js?v=2.18';
+import { sfx } from './sfx.js?v=2.18';
 
 const MAX_WALLS = 120;
 const MAX_OBS = 120;
@@ -53,6 +53,7 @@ export class MapEditor {
     this.dragChanged = false;
     this.wallDraft = null;
     this.dropPreview = null; // { tool, x, y }
+    this.popRings = []; // 배치 즉시 "팡!" 반응 링
     this.activePointerId = null;
 
     this.running = false;
@@ -580,6 +581,7 @@ export class MapEditor {
       this.map.walls.push(built.item);
       this.selected = { kind: 'wall', id: built.item.id };
       sfx.place();
+      this._spawnPopRing(built.item.x + (built.item.w || 0) / 2, built.item.y + (built.item.h || 0) / 2, '#ffca28');
       this.onSelectChange(this.getSelectedItem());
       return true;
     }
@@ -599,6 +601,7 @@ export class MapEditor {
         this.dragOffset = { x: 0, y: 0 };
       }
       sfx.place();
+      this._spawnPopRing(built.item.x, built.item.y, '#ff5d7a');
       this.onSelectChange(this.getSelectedItem());
       return true;
     }
@@ -621,6 +624,7 @@ export class MapEditor {
         this.dragOffset = { x: 0, y: 0 };
       }
       sfx.place();
+      this._spawnPopRing(built.item.x, built.item.y, '#6fae2c');
       this.onSelectChange(this.getSelectedItem());
       return true;
     }
@@ -814,6 +818,10 @@ export class MapEditor {
     c.addEventListener('pointercancel', endDrag);
   }
 
+  _spawnPopRing(x, y, color = '#ffca28') {
+    this.popRings.push({ x, y, r: 8, maxR: 34, life: 0.34, maxLife: 0.34, color });
+  }
+
   start() {
     if (this.running) return;
     this.running = true;
@@ -823,6 +831,10 @@ export class MapEditor {
       const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrame) / 1000));
       this.lastFrame = now;
       this.time += dt;
+      for (let i = this.popRings.length - 1; i >= 0; i--) {
+        this.popRings[i].life -= dt;
+        if (this.popRings[i].life <= 0) this.popRings.splice(i, 1);
+      }
       this._render();
       this.rafId = requestAnimationFrame(tick);
     };
@@ -836,6 +848,7 @@ export class MapEditor {
     this.erasing = false;
     this.wallDraft = null;
     this.dropPreview = null;
+    this.popRings = [];
     this.activePointerId = null;
     if (this.rafId) {
       cancelAnimationFrame(this.rafId);
@@ -886,6 +899,38 @@ export class MapEditor {
 
     drawPaperBase(ctx, { themeId, showGrid: true });
 
+    // 빈 종이일 때 3세도 바로 따라 하는 안내 스티커
+    if (
+      !this.wallDraft &&
+      !this.dropPreview &&
+      this.map.walls.length === 0 &&
+      this.map.obstacles.length === 0 &&
+      this.map.gimmicks.length === 0
+    ) {
+      const pulse = 0.68 + Math.sin(this.time * 3.4) * 0.14;
+      const cx = (MARGIN_L + MARGIN_R) / 2;
+      const cy = (MARGIN_T + MARGIN_B) / 2;
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      ctx.fillStyle = themeId === 'chalk' ? 'rgba(255,255,255,0.12)' : 'rgba(255, 240, 175, 0.55)';
+      ctx.strokeStyle = themeId === 'chalk' ? '#fde047' : '#c79a2b';
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.roundRect(cx - 122, cy - 42, 244, 84, 18);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = themeId === 'chalk' ? '#fff7d6' : '#3d2412';
+      ctx.font = '900 15px "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
+      ctx.fillText('종이를 톡! 눌러 그리거나', cx, cy - 11);
+      ctx.font = '900 14px "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
+      ctx.fillText('아래 그림을 끌어 놓아요!', cx, cy + 14);
+      ctx.restore();
+    }
+
     const sel = this.selected;
 
     // 바운드 폭발칸은 벽 아래 바닥층에 그림
@@ -933,6 +978,20 @@ export class MapEditor {
         drawObstacleTrack(ctx, this.map.boss, { selected: sel && sel.kind === 'boss', themeId });
       }
       drawBoss(ctx, this.map.boss, this.time, { selected: sel && sel.kind === 'boss', themeId });
+    }
+
+    // 배치 "팡!" 이펙트 링
+    for (const pr of this.popRings) {
+      const k = 1 - Math.max(0, pr.life / pr.maxLife);
+      const rad = pr.r + (pr.maxR - pr.r) * k;
+      ctx.save();
+      ctx.globalAlpha = (1 - k) * 0.9;
+      ctx.strokeStyle = pr.color;
+      ctx.lineWidth = 4 * (1 - k * 0.5);
+      ctx.beginPath();
+      ctx.arc(pr.x, pr.y, rad, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
     }
 
     if (this.dropPreview) {
