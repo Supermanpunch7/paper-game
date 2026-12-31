@@ -1,18 +1,18 @@
 // 종이게임 스튜디오 메인 컨트롤러 (맵 목록 / 플레이 / 스튜디오 에디터 / 종이색 / 규칙 / AI 자동 배치 / 공유)
 
-import { createBlankEditorMap } from './maps-seed.js?v=2.15';
-import { renderThumbnail, PAPER_THEMES, getTheme, EMOTE_LIST } from './sketch.js?v=2.15';
-import { GameEngine } from './engine.js?v=2.15';
-import { MapEditor } from './editor.js?v=2.15';
-import { generateAiMap, aiAutoPopulate } from './ai-builder.js?v=2.15';
-import { RoomClient, resolveRoomMap, MAX_ROOM_PLAYERS } from './multi.js?v=2.15';
-import { NotifyCenter } from './notify.js?v=2.15';
-import { sfx } from './sfx.js?v=2.15';
+import { createBlankEditorMap } from './maps-seed.js?v=2.16';
+import { renderThumbnail, PAPER_THEMES, getTheme, EMOTE_LIST } from './sketch.js?v=2.16';
+import { GameEngine } from './engine.js?v=2.16';
+import { MapEditor } from './editor.js?v=2.16';
+import { generateAiMap, aiAutoPopulate } from './ai-builder.js?v=2.16';
+import { RoomClient, resolveRoomMap, MAX_ROOM_PLAYERS } from './multi.js?v=2.16';
+import { NotifyCenter } from './notify.js?v=2.16';
+import { sfx } from './sfx.js?v=2.16';
 import {
   fetchAllMaps, loadMapFromUrl, publishMap, recordPlay, sanitizeMap,
   buildShareUrl, getMyMapIds, getSavedAuthor, setSavedAuthor,
   saveDraft, loadDraft, clearDraft
-} from './store.js?v=2.15';
+} from './store.js?v=2.16';
 
 const $ = (id) => document.getElementById(id);
 
@@ -597,7 +597,7 @@ const engine = new GameEngine($('play-canvas'), {
       return;
     }
     const winRule = (state.currentMap && state.currentMap.winRule) || 'boss';
-    const isRaid = state.currentMap && state.currentMap.boss && (state.currentMap.boss.hp || 1) > 1;
+    const isRaid = state.currentMap && state.currentMap.boss && engine.bossMaxHp > 1 && winRule !== 'survive' && winRule !== 'kill';
     $('clear-ribbon-txt').textContent = winRule === 'survive'
       ? '방어·생존 성공!'
       : winRule === 'kill'
@@ -826,23 +826,23 @@ async function openPlay(map, { fromEditor = false, keepRoom = false, autoCreateR
   $('ums-bar').classList.toggle('hidden', !map.buildTower);
 
   if (map.id === 'ojingeo-01') {
-    $('play-hint').textContent = '캐릭터를 터치해 손가락 위로 끌고, 톡톡(더블탭)하면 특기!';
+    $('play-hint').textContent = '보스를 밀어서 HP를 0으로 만들면 승리! (더블탭=특기)';
   } else if (map.buildTower) {
     $('play-hint').textContent = '자동 사격으로 골드를 모아 아래 [랜덤 포탑]·[영웅 강화]를 눌러보세요!';
   } else if (winRule === 'kill') {
     $('play-hint').textContent = `자동 사격으로 피하며 적 ${map.killGoal || 15}마리를 처치하세요!`;
   } else if (isRaid) {
-    $('play-hint').textContent = '보스 탄막을 피하며 자동 사격 · 톡톡(더블탭)으로 특기 타격!';
+    $('play-hint').textContent = '보스를 밀고 특기(더블탭)로 HP를 0으로 만들면 승리!';
   } else if (mode === 'jump') {
-    $('play-hint').textContent = '아래 ◀ ▶ 점프 버튼으로 발판을 밟아 올라가세요!';
+    $('play-hint').textContent = '아래 ◀ ▶ 점프 버튼으로 보스까지 올라가 밀어내세요!';
   } else if (mode === 'space') {
-    $('play-hint').textContent = '밀어내면 관성으로 미끄러져요! 톡톡(더블탭)하면 특기!';
+    $('play-hint').textContent = '보스를 밀어내며 HP를 0으로! (더블탭=특기)';
   } else if (winRule === 'survive') {
     $('play-hint').textContent = `${map.surviveSec || 15}초 동안 피해서 버티세요!`;
   } else if (winRule === 'coins') {
     $('play-hint').textContent = '종이 위 모든 별 코인을 모으세요!';
   } else {
-    $('play-hint').textContent = '캐릭터를 터치해 손가락 위로 끌고, 톡톡(더블탭)하면 특기!';
+    $('play-hint').textContent = '보스를 밀어서 HP를 0으로 만들면 승리! (더블탭=특기)';
   }
 
   applyStagePaperBg($('play-stage-area'), map.paper || 'white');

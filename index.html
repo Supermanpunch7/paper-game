@@ -6,17 +6,17 @@
   <title>종이게임 — 내 손으로 만드는 종이 게임 스튜디오</title>
   <meta name="description" content="흰 종이 위에 연필로 그린 듯한 나만의 게임을 만들고 링크로 친구에게 바로 공유해 보세요! 점프 오비·미로·탄막 생존·AI 자동 배치 지원." />
   <meta name="theme-color" content="#3b2414" />
-  <link rel="icon" href="./icon-192.png?v=2.15" type="image/png" sizes="192x192" />
-  <link rel="apple-touch-icon" href="./icon-192.png?v=2.15" sizes="192x192" />
-  <link rel="manifest" href="./manifest.webmanifest?v=2.15" />
+  <link rel="icon" href="./icon-192.png?v=2.16" type="image/png" sizes="192x192" />
+  <link rel="apple-touch-icon" href="./icon-192.png?v=2.16" sizes="192x192" />
+  <link rel="manifest" href="./manifest.webmanifest?v=2.16" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <link rel="stylesheet" href="./style.css?v=2.15" />
+  <link rel="stylesheet" href="./style.css?v=2.16" />
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('./sw.js?v=2.15').catch(function () {});
+        navigator.serviceWorker.register('./sw.js?v=2.16').catch(function () {});
       });
     }
   </script>
@@ -229,15 +229,22 @@
     <div id="desk-frame">
       <!-- ================= 1. 맵 목록 화면 ================= -->
       <section id="view-list" class="view active" aria-label="종이게임 맵 목록">
-        <header class="list-header wood-bar">
-          <div class="brand-wrap">
-            <img src="./icon-192.png?v=2.15" alt="종이게임" class="brand-badge" style="padding:0;object-fit:cover;" />
+        <header class="list-header wood-bar list-header-compact">
+          <div class="brand-wrap brand-compact">
+            <img src="./icon-192.png?v=2.16" alt="종이게임" class="brand-badge" style="padding:0;object-fit:cover;" />
             <div class="brand-text">
               <h1>종이게임</h1>
-              <p>스튜디오 <span class="app-version"></span></p>
+              <p><span class="app-version"></span></p>
             </div>
           </div>
+          <div class="tabs header-tabs" role="tablist">
+            <button class="tab active" data-sort="popular" role="tab" aria-selected="true" type="button">인기순</button>
+            <button class="tab" data-sort="ums" role="tab" aria-selected="false" type="button">유즈맵</button>
+            <button class="tab" data-sort="recent" role="tab" aria-selected="false" type="button">최신순</button>
+            <button class="tab" data-sort="mine" role="tab" aria-selected="false" type="button">내 맵</button>
+          </div>
           <div class="header-actions">
+            <span id="map-count-pill" class="count-pill hidden">21개</span>
             <button id="btn-notify" class="icon-btn paper bell-btn" type="button" aria-label="알림 및 앱 설치">
               <svg><use href="#ic-bell"/></svg>
               <i id="notify-dot" class="bell-dot hidden"></i>
@@ -247,16 +254,6 @@
             </button>
           </div>
         </header>
-
-        <div class="filter-bar">
-          <div class="tabs" role="tablist">
-            <button class="tab active" data-sort="popular" role="tab" aria-selected="true" type="button">인기순</button>
-            <button class="tab" data-sort="ums" role="tab" aria-selected="false" type="button">유즈맵</button>
-            <button class="tab" data-sort="recent" role="tab" aria-selected="false" type="button">최신순</button>
-            <button class="tab" data-sort="mine" role="tab" aria-selected="false" type="button">내 맵</button>
-          </div>
-          <span id="map-count-pill" class="count-pill">21개</span>
-        </div>
 
         <div id="map-grid" class="map-grid" aria-live="polite"></div>
 
@@ -775,7 +772,7 @@
 
       <!-- 상단 인앱 알림바 -->
       <button id="notif-bar" class="notif-bar hidden" type="button" aria-live="polite">
-        <img src="./icon-192.png?v=2.15" alt="" class="notif-bar-icon" />
+        <img src="./icon-192.png?v=2.16" alt="" class="notif-bar-icon" />
         <div class="notif-bar-body">
           <strong id="notif-bar-title">종이게임</strong>
           <span id="notif-bar-msg">새 알림이 도착했어요</span>
@@ -787,6 +784,6 @@
     </div>
   </main>
 
-  <script type="module" src="./js/app.js?v=2.15"></script>
+  <script type="module" src="./js/app.js?v=2.16"></script>
 </body>
 </html>

@@ -198,6 +198,59 @@ button {
   height: 24px;
 }
 
+.list-header-compact {
+  padding: 6px 7px;
+  gap: 5px;
+}
+.brand-compact {
+  gap: 5px;
+  flex: none;
+}
+.brand-compact .brand-badge {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+.brand-compact .brand-text h1 {
+  font-size: 14px;
+  line-height: 1.05;
+}
+.brand-compact .brand-text p {
+  font-size: 9.5px;
+  margin-top: 1px;
+}
+.header-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+.header-tabs .tab {
+  padding: 6px 7px;
+  font-size: 11px;
+  font-weight: 900;
+  white-space: nowrap;
+  border-width: 1.8px;
+}
+.list-header-compact .header-actions {
+  gap: 4px;
+  flex: none;
+}
+.list-header-compact .icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+}
+.list-header-compact .icon-btn svg {
+  width: 19px;
+  height: 19px;
+}
+@media (max-width: 355px) {
+  .brand-compact .brand-badge { display: none; }
+  .header-tabs .tab { padding: 5px 5.5px; font-size: 10.5px; }
+}
 .filter-bar { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 7px 10px 6px; gap: 8px; }
 .tabs { display: flex; gap: 6px; }
 .tab {

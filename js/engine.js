@@ -9,8 +9,8 @@ import {
   drawObstacleTrack, drawObstacle, drawBullet, drawGimmick,
   drawStartFlag, drawBoss, drawPlayer, drawSkillRing, drawParticles, getObstaclePos,
   drawPeerAvatar, drawSpeechBubble, drawEnemy, drawHeroShot
-} from './sketch.js?v=2.15';
-import { sfx } from './sfx.js?v=2.15';
+} from './sketch.js?v=2.16';
+import { sfx } from './sfx.js?v=2.16';
 
 const PLAYER_WALL_R = 13;
 const PLAYER_HIT_R = 10;
@@ -144,7 +144,13 @@ export class GameEngine {
   getPlayerState() { return { x: this.player.x, y: this.player.y, cleared: this.cleared }; }
 
   isRaidBossMap() {
-    return Boolean(this.map && this.map.boss && Number(this.map.boss.hp) > 1 && this._bossIsGoal());
+    return Boolean(this.map && this.map.boss && this._bossIsGoal());
+  }
+
+  _resolveBossMaxHp(map) {
+    if (!map || !map.boss) return 1;
+    const raw = Number(map.boss.hp) || 1;
+    return raw > 1 ? raw : 10;
   }
 
   // 멀티플레이 방에서 동기화된 보스 HP·격파 상태 반영 (모든 플레이어가 정확히 같은 에너지와 죽는 순간을 공유!)
@@ -582,10 +588,11 @@ export class GameEngine {
 
     this.baseMaxHp = 10;
     this.baseHp = this.baseMaxHp;
-    this.bossMaxHp = Math.max(1, Number(map && map.boss && map.boss.hp) || 1);
+    this.bossMaxHp = this._resolveBossMaxHp(map);
     this.bossHp = this.bossMaxHp;
     this.bossDead = false;
     this.bossHitFlash = 0;
+    this.bossBumpCd = 0;
     this.bossGen = 1;
     this.bossKiller = '';
     this.bossShotCd = 1.6;
@@ -1054,18 +1061,48 @@ export class GameEngine {
       }
     }
 
-    // 2. 보스 접촉 판정 (HP 1이면 터치 즉시 클리어, 레이드 보스 HP > 1이면 접촉 시 피격!)
+    // 2. 보스 접촉 판정 — 모든 게임에서 보스를 밀어내며 싸워 HP를 0으로 빼면 승리!
     const boss = this.map.boss;
-    const isRaidBoss = boss && Number(boss.hp) > 1;
-    if (this._bossIsGoal() && !(isRaidBoss && this.bossDead)) {
+    if (this._bossIsGoal() && !this.bossDead && this.bossHp > 0) {
       const bp = this._getBossPos();
       const br = (boss.r || 28) * 0.94;
-      if (Math.hypot(this.player.x - bp.x, this.player.y - bp.y) <= PLAYER_WALL_R + br) {
-        if (!isRaidBoss) {
-          this._triggerClear();
-          return true;
+      const dx = this.player.x - bp.x;
+      const dy = this.player.y - bp.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= PLAYER_WALL_R + br) {
+        const ux = dist > 0.5 ? dx / dist : 0;
+        const uy = dist > 0.5 ? dy / dist : 1;
+        const pushDist = PLAYER_WALL_R + br + 5;
+        this.player.x = clamp(bp.x + ux * pushDist, MARGIN_L + PLAYER_WALL_R, MARGIN_R - PLAYER_WALL_R);
+        this.player.y = clamp(bp.y + uy * pushDist, MARGIN_T + PLAYER_WALL_R, MARGIN_B - PLAYER_WALL_R);
+        this.knockVx = clamp(ux * 235, -320, 320);
+        this.knockVy = clamp(uy * 235, -320, 320);
+        this.pendingDx = 0;
+        this.pendingDy = 0;
+
+        if ((this.bossBumpCd || 0) <= 0) {
+          this.bossBumpCd = 0.36;
+          this.bossHitFlash = 0.16;
+          this.shake = 5.5;
+          sfx.pushBump();
+          const cx = bp.x + ux * br;
+          const cy = bp.y + uy * br;
+          this.skillRings.push({ x: cx, y: cy, r0: 6, r1: 42, life: 0.24, maxLife: 0.24, color: '#ffca28', fill: '#ff7a45', lw: 4.5 });
+          this._spawnBurst(cx, cy, 'coin');
+          const dmg = 2;
+          if (this.isMultiRoom) {
+            this.onBossDamage({ dmg, x: cx, y: cy });
+          } else {
+            this.bossHp = Math.max(0, Math.round((this.bossHp - dmg) * 10) / 10);
+            if (this.bossHp <= 0) {
+              this._finishRaidBoss(this.myName || '');
+              return true;
+            }
+            this.onBanner(`밀기 타격! 보스 HP ${Math.ceil(this.bossHp)}/${this.bossMaxHp}`);
+            this._emitHud();
+          }
         }
-        return this._triggerHit('boss');
+        return false;
       }
     }
 
@@ -1315,8 +1352,8 @@ export class GameEngine {
           break;
         }
       }
-      // 레이드 보스 명중 (멀티플레이 방에서는 권위자가 단일 HP·격파 순간을 확정 방송!)
-      if (!hit && boss && Number(boss.hp) > 1 && !this.bossDead && this.bossHp > 0 && this._bossIsGoal()) {
+      // 보스 명중 (멀티플레이 방에서는 권위자가 단일 HP·격파 순간을 확정 방송!)
+      if (!hit && boss && !this.bossDead && this.bossHp > 0 && this._bossIsGoal()) {
         const bp = this._getBossPos();
         if (Math.hypot(b.x - bp.x, b.y - bp.y) < (boss.r || 28) + b.r) {
           hit = true;
@@ -1451,6 +1488,7 @@ export class GameEngine {
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 28);
     if (this.skillCd > 0) this.skillCd = Math.max(0, this.skillCd - dt);
     if (this.bossHitFlash > 0) this.bossHitFlash = Math.max(0, this.bossHitFlash - dt);
+    if (this.bossBumpCd > 0) this.bossBumpCd = Math.max(0, this.bossBumpCd - dt);
 
     const solids = this._getActiveSolids();
     const mode = this.map.mode || 'drag';
@@ -1652,7 +1690,7 @@ export class GameEngine {
     if (this.map.boss && winRule !== 'survive' && winRule !== 'kill') {
       const bp = this._getBossPos();
       const nearBoss = Math.hypot(this.player.x - bp.x, this.player.y - bp.y) < 150;
-      const bossDraw = { ...this.map.boss, curHp: this.bossHp, hitFlash: this.bossHitFlash, dead: this.bossDead };
+      const bossDraw = { ...this.map.boss, hp: this.bossMaxHp, curHp: this.bossHp, hitFlash: this.bossHitFlash, dead: this.bossDead };
       drawBoss(ctx, bossDraw, this.time, { themeId, highlight: nearBoss, posOverride: bp });
     }
 
