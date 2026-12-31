@@ -9,8 +9,8 @@ import {
   drawObstacleTrack, drawObstacle, drawBullet, drawGimmick,
   drawStartFlag, drawBoss, drawPlayer, drawSkillRing, drawParticles, getObstaclePos,
   drawPeerAvatar, drawSpeechBubble, drawEnemy, drawHeroShot
-} from './sketch.js?v=2.8';
-import { sfx } from './sfx.js?v=2.8';
+} from './sketch.js?v=2.9';
+import { sfx } from './sfx.js?v=2.9';
 
 const PLAYER_WALL_R = 13;
 const PLAYER_HIT_R = 10;
@@ -70,13 +70,16 @@ export class GameEngine {
     this.graceTimer = 0;
     this.shake = 0;
 
-    // 입력
+    // 입력 (캐릭터 터치 시 손가락 위쪽으로 떠서 가림 방지 + 더블탭/더블클릭 특기!)
     this.dragging = false;
+    this.dragMode = 'delta';
     this.activePointerId = null;
     this.lastPtr = null;
     this.ptrDownPos = null;
     this.ptrDownAt = 0;
     this.ptrMovedDist = 0;
+    this.lastTapAt = 0;
+    this.lastTapPos = null;
     this.pendingDx = 0;
     this.pendingDy = 0;
     this.hasMovedOnce = false;
@@ -434,14 +437,24 @@ export class GameEngine {
 
   _bindInput() {
     const c = this.canvas;
+    const FINGER_LIFT_Y = 44;
+
     c.addEventListener('pointerdown', (e) => {
       if (!this.running || this.cleared) return;
       e.preventDefault();
       if (this.activePointerId !== null) return;
       const p = this._toPaperCoords(e.clientX, e.clientY);
+      const now = performance.now();
 
-      // 분홍 테두리 빨간 점을 직접 톡! 누르면 즉시 터지며 특기 발동!
-      if (this.skillCd <= 0 && Math.hypot(p.x - (this.player.x + 14), p.y - (this.player.y - 14)) <= 20) {
+      // 더블탭 / 더블클릭 → 분홍 테두리 빨간 점이 팡! 터지며 특기 발동!
+      if (
+        this.lastTapAt > 0
+        && now - this.lastTapAt <= 380
+        && this.lastTapPos
+        && Math.hypot(p.x - this.lastTapPos.x, p.y - this.lastTapPos.y) <= 88
+      ) {
+        this.lastTapAt = 0;
+        this.lastTapPos = null;
         this.triggerSkill();
         return;
       }
@@ -449,9 +462,12 @@ export class GameEngine {
       this.activePointerId = e.pointerId;
       try { c.setPointerCapture(e.pointerId); } catch {}
       this.dragging = true;
+      // 캐릭터 근처를 터치하면 손가락 위쪽(44px)으로 둥실 붙어 손가락에 가리지 않고 이동!
+      const nearChar = Math.hypot(p.x - this.player.x, p.y - this.player.y) <= 68;
+      this.dragMode = nearChar ? 'lift' : 'delta';
       this.lastPtr = p;
       this.ptrDownPos = p;
-      this.ptrDownAt = performance.now();
+      this.ptrDownAt = now;
       this.ptrMovedDist = 0;
       this.pendingDx = 0;
       this.pendingDy = 0;
@@ -468,8 +484,10 @@ export class GameEngine {
         const dx = p.x - this.lastPtr.x;
         const dy = p.y - this.lastPtr.y;
         this.ptrMovedDist += Math.hypot(dx, dy);
-        this.pendingDx += dx;
-        this.pendingDy += dy;
+        if (this.dragMode !== 'lift') {
+          this.pendingDx += dx;
+          this.pendingDy += dy;
+        }
         if (this.map && this.map.mode === 'jump' && dy < -14) this.jumpQueued = true;
       }
       this.lastPtr = p;
@@ -477,18 +495,21 @@ export class GameEngine {
 
     const onUp = (e) => {
       if (e.pointerId !== this.activePointerId) return;
-      // 캐릭터를 톡 누르면(드래그 거의 없음) 빨간 점이 터지며 특기 발동!
+      const now = performance.now();
       if (
         e.type === 'pointerup'
-        && this.skillCd <= 0
         && this.ptrDownPos
-        && this.ptrMovedDist < 12
-        && performance.now() - this.ptrDownAt < 280
-        && Math.hypot(this.ptrDownPos.x - this.player.x, this.ptrDownPos.y - this.player.y) <= 34
+        && this.ptrMovedDist < 18
+        && now - this.ptrDownAt < 300
       ) {
-        this.triggerSkill();
+        this.lastTapAt = now;
+        this.lastTapPos = this.ptrDownPos;
+      } else {
+        this.lastTapAt = 0;
+        this.lastTapPos = null;
       }
       this.dragging = false;
+      this.dragMode = 'delta';
       this.activePointerId = null;
       this.lastPtr = null;
       this.ptrDownPos = null;
@@ -1453,6 +1474,12 @@ export class GameEngine {
         let dy = this.pendingDy;
         this.pendingDx = 0;
         this.pendingDy = 0;
+        if (this.dragging && this.dragMode === 'lift' && this.lastPtr) {
+          const targetX = clamp(this.lastPtr.x, MARGIN_L + PLAYER_WALL_R, MARGIN_R - PLAYER_WALL_R);
+          const targetY = clamp(this.lastPtr.y - 44, MARGIN_T + PLAYER_WALL_R, MARGIN_B - PLAYER_WALL_R);
+          dx += (targetX - this.player.x) * 0.42;
+          dy += (targetY - this.player.y) * 0.42;
+        }
         const kspd = 240 * dt;
         if (this.pad.left) dx -= kspd;
         if (this.pad.right) dx += kspd;
@@ -1661,6 +1688,27 @@ export class GameEngine {
     });
     for (const pid of this.peerDrawPos.keys()) {
       if (!activePids.has(pid)) this.peerDrawPos.delete(pid);
+    }
+
+    // 손가락 위쪽 떠서 이동 중일 때, 손가락 위치와 캐릭터를 잇는 은은한 점선·터치 링
+    if (this.dragging && this.dragMode === 'lift' && this.lastPtr && !this.cleared) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 77, 141, 0.48)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([3, 4]);
+      ctx.beginPath();
+      ctx.moveTo(this.lastPtr.x, this.lastPtr.y);
+      ctx.lineTo(this.player.x, this.player.y + 12);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(255, 122, 168, 0.22)';
+      ctx.strokeStyle = 'rgba(255, 77, 141, 0.55)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(this.lastPtr.x, this.lastPtr.y, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
     }
 
     // 주인공 (내 이름표 + 오징어땅콩식 분홍 테두리 게이지 & 빨간 점!)
