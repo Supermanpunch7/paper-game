@@ -144,6 +144,7 @@ export default async function handler(req, res) {
         mapId: room.mapId || '',
         maxPlayers: clampMaxPlayers(room.maxPlayers),
         peers: Object.values(room.peers),
+        boss: room.boss || null,
         persistent
       });
     }
@@ -165,6 +166,7 @@ export default async function handler(req, res) {
           map: body.map && typeof body.map === 'object' ? body.map : null,
           maxPlayers,
           peers: {},
+          boss: null,
           createdAt: now,
           updatedAt: now
         };
@@ -184,6 +186,7 @@ export default async function handler(req, res) {
             map: body.map && typeof body.map === 'object' ? body.map : null,
             maxPlayers: clampMaxPlayers(body.maxPlayers),
             peers: {},
+            boss: null,
             createdAt: now,
             updatedAt: now
           };
@@ -221,6 +224,7 @@ export default async function handler(req, res) {
             pid,
             name,
             color,
+            isHost: body.isHost !== undefined ? Boolean(body.isHost) : Boolean(prev.isHost),
             x: Math.round(Number(body.x) || 54),
             y: Math.round(Number(body.y) || 590),
             cleared: Boolean(body.cleared),
@@ -239,6 +243,7 @@ export default async function handler(req, res) {
           maxPlayers,
           peers: Object.values(room.peers),
           events: recentEvents,
+          boss: room.boss || null,
           persistent
         });
       }
@@ -247,14 +252,41 @@ export default async function handler(req, res) {
         const code = cleanCode(body.code || codeParam);
         const ev = body.event;
         if (!code || !ev || typeof ev !== 'object') return sendJson(res, 400, { error: 'invalid_event' });
-        if (ev.t !== 'push' && ev.t !== 'skill') return sendJson(res, 400, { error: 'unsupported_event' });
+        if (!['push', 'skill', 'boss_dmg', 'boss_state'].includes(ev.t)) {
+          return sendJson(res, 400, { error: 'unsupported_event' });
+        }
         const room = await getRoom(code);
         if (!room) return sendJson(res, 404, { error: 'room_not_found' });
+        if (ev.t === 'boss_state') {
+          const cur = room.boss;
+          const nextGen = Math.max(1, Number(ev.gen) || 1);
+          const nextSeq = Math.max(0, Number(ev.seq) || 0);
+          const nextMax = Math.max(1, Number(ev.maxHp) || 1);
+          const nextHp = Math.max(0, Math.min(nextMax, Math.round((Number(ev.hp) || 0) * 10) / 10));
+          const nextDead = Boolean(ev.dead || nextHp <= 0);
+          const accept = !cur
+            || cur.mapId !== String(ev.mapId || '')
+            || nextGen > (cur.gen || 1)
+            || (nextGen === (cur.gen || 1) && (nextSeq > (cur.seq || 0) || (nextDead && !cur.dead) || nextHp < (cur.hp ?? nextMax)));
+          if (accept) {
+            room.boss = {
+              t: 'boss_state',
+              mapId: String(ev.mapId || '').slice(0, 32),
+              gen: nextGen,
+              seq: nextSeq,
+              maxHp: nextMax,
+              hp: nextDead ? 0 : nextHp,
+              dead: nextDead,
+              killerName: String(ev.killerName || '').slice(0, 12),
+              at: now
+            };
+          }
+        }
         const list = Array.isArray(room.events) ? room.events.filter((x) => now - (x.at || 0) <= 6000) : [];
         list.push({ ...ev, at: now });
-        room.events = list.slice(-24);
+        room.events = list.slice(-32);
         await saveRoom(room);
-        return sendJson(res, 200, { ok: true });
+        return sendJson(res, 200, { ok: true, boss: room.boss || null });
       }
 
       if (action === 'leave') {

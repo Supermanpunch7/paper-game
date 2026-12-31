@@ -331,9 +331,39 @@ class SoundFX {
     this._tone('sine', 420, 560, 0.07, 0.11, 0.02);
   }
 
+  fireworkPop() {
+    // 폭죽 팡! 반짝이는 고음 + 부드러운 폭발음
+    if (this.muted) return;
+    const ctx = this._ensure();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this._tone('sine', 340, 960, 0.08, 0.11, 0);
+    this._tone('triangle', 190, 58, 0.18, 0.18, 0.05);
+    [1046.5, 1318.5, 1567.98].forEach((f, i) => {
+      this._tone('sine', f, f * 1.08, 0.14, 0.08, 0.06 + i * 0.03);
+    });
+    const len = Math.floor(ctx.sampleRate * 0.16);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 1.8);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.setValueAtTime(1600, now + 0.04);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.14, now + 0.04);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    src.connect(f).connect(ng).connect(ctx.destination);
+    src.start(now + 0.04);
+  }
+
   clear() {
-    const notes = [523.25, 659.25, 783.99, 1046.5];
-    notes.forEach((f, i) => this._tone('triangle', f, f, i === 3 ? 0.34 : 0.15, 0.17, i * 0.085));
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+    notes.forEach((f, i) => this._tone('triangle', f, f, i === 4 ? 0.42 : 0.16, 0.18, i * 0.08));
+    this.fireworkPop();
   }
 }
 

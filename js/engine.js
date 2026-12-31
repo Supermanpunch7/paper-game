@@ -9,8 +9,8 @@ import {
   drawObstacleTrack, drawObstacle, drawBullet, drawGimmick,
   drawStartFlag, drawBoss, drawPlayer, drawSkillRing, drawParticles, getObstaclePos,
   drawPeerAvatar, drawSpeechBubble, drawEnemy, drawHeroShot
-} from './sketch.js?v=2.7';
-import { sfx } from './sfx.js?v=2.7';
+} from './sketch.js?v=2.8';
+import { sfx } from './sfx.js?v=2.8';
 
 const PLAYER_WALL_R = 13;
 const PLAYER_HIT_R = 10;
@@ -30,7 +30,7 @@ function circleRectOverlap(cx, cy, r, rect) {
 }
 
 export class GameEngine {
-  constructor(canvas, { onHud, onHit, onBanner, onClear, onPushPeer, onSkill } = {}) {
+  constructor(canvas, { onHud, onHit, onBanner, onClear, onPushPeer, onSkill, onBossDamage, onRaidReset } = {}) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.onHud = onHud || (() => {});
@@ -39,6 +39,8 @@ export class GameEngine {
     this.onClear = onClear || (() => {});
     this.onPushPeer = onPushPeer || (() => {});
     this.onSkill = onSkill || (() => {});
+    this.onBossDamage = onBossDamage || (() => {});
+    this.onRaidReset = onRaidReset || (() => {});
 
     this.map = null;
     this.rafId = 0;
@@ -104,7 +106,14 @@ export class GameEngine {
 
     this.baseHp = 10;
     this.baseMaxHp = 10;
+    this.bossMaxHp = 1;
     this.bossHp = 1;
+    this.bossDead = false;
+    this.bossHitFlash = 0;
+    this.bossGen = 1;
+    this.bossKiller = '';
+    this.isMultiRoom = false;
+    this.isBossAuth = true;
     this.bossShotCd = 2.0;
     this.heroShotCd = 0;
     this.heroLv = 1;
@@ -123,11 +132,91 @@ export class GameEngine {
   setMyProfile(name) {
     this.myName = String(name || '').trim().slice(0, 12);
   }
+  setMultiRoom(active, isBossAuth = true) {
+    this.isMultiRoom = Boolean(active);
+    this.isBossAuth = Boolean(isBossAuth);
+  }
   setPeers(peers) { this.peers = Array.isArray(peers) ? peers : []; }
   setMyEmote(emoteId) { this.myEmote = emoteId || ''; this.myEmoteAt = emoteId ? Date.now() : 0; }
   getPlayerState() { return { x: this.player.x, y: this.player.y, cleared: this.cleared }; }
 
-  // 오징어땅콩 특기: 분홍 테두리 빨간 점이 톡! 터지며 주변 친구·적·총알을 강력하게 밀어냄
+  isRaidBossMap() {
+    return Boolean(this.map && this.map.boss && Number(this.map.boss.hp) > 1 && this._bossIsGoal());
+  }
+
+  // 멀티플레이 방에서 동기화된 보스 HP·격파 상태 반영 (모든 플레이어가 정확히 같은 에너지와 죽는 순간을 공유!)
+  applySyncedBossState(st) {
+    if (!st || !this.isRaidBossMap()) return;
+    if (st.mapId && this.map.id && st.mapId !== this.map.id) return;
+
+    const maxHp = Math.max(1, Number(st.maxHp) || this.bossMaxHp || 1);
+    this.bossMaxHp = maxHp;
+
+    if (st.reset && (Number(st.gen) || 1) > this.bossGen) {
+      this.bossGen = Number(st.gen) || (this.bossGen + 1);
+      this.bossHp = maxHp;
+      this.bossDead = false;
+      this.bossHitFlash = 0;
+      this.bossKiller = '';
+      if (this.cleared) {
+        this.cleared = false;
+        this.elapsedMs = 0;
+        this.tries = 1;
+        this.bullets = [];
+        this.heroShots = [];
+        this.enemies = [];
+        this._resetPlayer(false);
+        this.onRaidReset();
+      }
+      this.onBanner(st.byName ? `${st.byName}님이 레이드를 다시 시작했어요!` : '보스 레이드 재시작!');
+      this._emitHud();
+      return;
+    }
+
+    if (Number(st.gen) && Number(st.gen) > this.bossGen) {
+      this.bossGen = Number(st.gen);
+    }
+
+    const nextHp = clamp(Number(st.hp) || 0, 0, maxHp);
+    if (nextHp < this.bossHp) {
+      this.bossHitFlash = 0.14;
+      const bp = this._getBossPos();
+      const sx = st.x !== null && st.x !== undefined ? st.x : (bp ? bp.x : this.player.x);
+      const sy = st.y !== null && st.y !== undefined ? st.y : (bp ? bp.y : this.player.y);
+      this._spawnBurst(sx, sy, 'coin');
+    }
+    this.bossHp = nextHp;
+
+    if ((st.dead || nextHp <= 0) && !this.bossDead) {
+      this.bossHp = 0;
+      this.bossDead = true;
+      this.bossKiller = String(st.killerName || '');
+      this._finishRaidBoss(this.bossKiller);
+      return;
+    }
+    this._emitHud();
+  }
+
+  _finishRaidBoss(killerName = '') {
+    this.bossHp = 0;
+    this.bossDead = true;
+    this.bossKiller = String(killerName || '');
+    this.bullets = [];
+    this.heroShots = [];
+    this.shake = 9;
+    const bp = this._getBossPos();
+    if (bp) {
+      this._spawnBurst(bp.x, bp.y, 'bomb');
+      this._spawnBurst(bp.x, bp.y, 'clear');
+      this.skillRings.push({ x: bp.x, y: bp.y, r0: 14, r1: 118, life: 0.45, maxLife: 0.45, color: '#ffca28', fill: '#ff7a45', lw: 6 });
+      this.skillRings.push({ x: bp.x, y: bp.y, r0: 8, r1: 86, life: 0.36, maxLife: 0.36, color: '#ff4d8d', lw: 4 });
+    }
+    this.onBanner(killerName ? `${killerName}님의 결정타! 보스 격파!` : '보스 격파! 레이드 클리어!');
+    this._emitHud();
+    this._triggerClear({ killerName });
+  }
+
+  // 오징어땅콩 특기: 분홍 테두리 빨간 점이 톡! 터지며 주변 친구·적·총알을 강력하게 밀어냄 (+ 레이드 보스 타격)
   triggerSkill() {
     if (!this.map || !this.running || this.cleared) return false;
     if (this.skillCd > 0) {
@@ -189,8 +278,26 @@ export class GameEngine {
       }
     }
 
+    // 레이드 보스가 파동 범위 안에 있으면 특기 타격 (멀티플레이 동기화 포함)
+    if (this.isRaidBossMap() && !this.bossDead && this.bossHp > 0) {
+      const bp = this._getBossPos();
+      const br = (this.map.boss.r || 28);
+      if (bp && Math.hypot(bp.x - px, bp.y - py) <= radius + br) {
+        this.bossHitFlash = 0.16;
+        this._spawnBurst(bp.x, bp.y, 'coin');
+        if (this.isMultiRoom) {
+          this.onBossDamage({ dmg: 2, x: bp.x, y: bp.y });
+        } else {
+          this.bossHp = Math.max(0, Math.round((this.bossHp - 2) * 10) / 10);
+          if (this.bossHp <= 0) this._finishRaidBoss(this.myName || '');
+        }
+      }
+    }
+
     this.onSkill({ x: px, y: py });
-    this.onBanner(pushedFriends > 0 ? `특기 팡! ${pushedFriends}명 밀치기!` : '특기 팡! 밀기 파동!');
+    if (!this.cleared) {
+      this.onBanner(pushedFriends > 0 ? `특기 팡! ${pushedFriends}명 밀치기!` : '특기 팡! 밀기 파동!');
+    }
     this._emitHud();
     return true;
   }
@@ -454,7 +561,12 @@ export class GameEngine {
 
     this.baseMaxHp = 10;
     this.baseHp = this.baseMaxHp;
-    this.bossHp = Math.max(1, Number(map && map.boss && map.boss.hp) || 1);
+    this.bossMaxHp = Math.max(1, Number(map && map.boss && map.boss.hp) || 1);
+    this.bossHp = this.bossMaxHp;
+    this.bossDead = false;
+    this.bossHitFlash = 0;
+    this.bossGen = 1;
+    this.bossKiller = '';
     this.bossShotCd = 1.6;
     this.heroShotCd = 0.2;
     this.heroLv = 1;
@@ -472,6 +584,26 @@ export class GameEngine {
   restartAll() {
     if (!this.map) return;
     this.load(this.map);
+    sfx.tap();
+  }
+
+  // 멀티플레이 레이드 진행 중 재시작 시 방의 공유 보스 HP는 유지하고 내 캐릭터만 초기화
+  restartKeepBoss() {
+    if (!this.map) return;
+    const saved = {
+      bossHp: this.bossHp,
+      bossMaxHp: this.bossMaxHp,
+      bossDead: this.bossDead,
+      bossGen: this.bossGen,
+      bossKiller: this.bossKiller
+    };
+    this.load(this.map);
+    this.bossHp = saved.bossHp;
+    this.bossMaxHp = saved.bossMaxHp;
+    this.bossDead = saved.bossDead;
+    this.bossGen = saved.bossGen;
+    this.bossKiller = saved.bossKiller;
+    this._emitHud();
     sfx.tap();
   }
 
@@ -549,6 +681,7 @@ export class GameEngine {
     const winRule = (this.map && this.map.winRule) || 'boss';
     const surviveSec = Number(this.map && this.map.surviveSec) || 15;
     const killGoal = Number(this.map && this.map.killGoal) || 15;
+    const isRaid = this.isRaidBossMap();
     this.onHud({
       tries: this.tries,
       elapsedMs: this.elapsedMs,
@@ -564,6 +697,8 @@ export class GameEngine {
       heroLv: this.heroLv,
       buildTower: Boolean(this.map && this.map.buildTower),
       baseHp: this._hasBase() ? this.baseHp : null,
+      bossHp: isRaid ? this.bossHp : null,
+      bossMaxHp: isRaid ? this.bossMaxHp : null,
       skillReady: this.skillCd <= 0,
       skillCd: this.skillCd,
       skillRatio: clamp(1 - this.skillCd / this.skillMaxCd, 0, 1)
@@ -661,7 +796,7 @@ export class GameEngine {
     return list;
   }
 
-  _triggerClear() {
+  _triggerClear({ killerName = '' } = {}) {
     if (this.cleared) return;
     this.cleared = true;
     this.dragging = false;
@@ -669,7 +804,7 @@ export class GameEngine {
     sfx.clear();
     if (navigator.vibrate) navigator.vibrate([30, 40, 60]);
     this._spawnBurst(this.player.x, this.player.y, 'clear');
-    this.onClear({ elapsedMs: this.elapsedMs, tries: this.tries });
+    this.onClear({ elapsedMs: this.elapsedMs, tries: this.tries, killerName });
   }
 
   _triggerHit(type) {
@@ -803,7 +938,12 @@ export class GameEngine {
   _getBossPos() {
     const boss = this.map.boss;
     if (!boss) return null;
-    if (boss.pattern && boss.pattern !== 'none') return getObstaclePos(boss, this.time);
+    if (boss.pattern && boss.pattern !== 'none') {
+      const t = this.isMultiRoom && Number(boss.hp) > 1
+        ? ((Date.now() % 86400000) / 1000)
+        : this.time;
+      return getObstaclePos(boss, t);
+    }
     return { x: boss.x, y: boss.y };
   }
 
@@ -896,7 +1036,7 @@ export class GameEngine {
     // 2. 보스 접촉 판정 (HP 1이면 터치 즉시 클리어, 레이드 보스 HP > 1이면 접촉 시 피격!)
     const boss = this.map.boss;
     const isRaidBoss = boss && Number(boss.hp) > 1;
-    if (this._bossIsGoal()) {
+    if (this._bossIsGoal() && !(isRaidBoss && this.bossDead)) {
       const bp = this._getBossPos();
       const br = (boss.r || 28) * 0.94;
       if (Math.hypot(this.player.x - bp.x, this.player.y - bp.y) <= PLAYER_WALL_R + br) {
@@ -955,13 +1095,14 @@ export class GameEngine {
     return best;
   }
 
-  _fireHeroShot(x, y, ang, { dmg = 1, slow = false, pierce = false, spd = 330 } = {}) {
-    this.heroShots.push({ x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, dmg, slow, pierce, r: 4.8, life: 1.5 });
+  _fireHeroShot(x, y, ang, { dmg = 1, slow = false, pierce = false, spd = 330, fromMapAlly = false } = {}) {
+    this.heroShots.push({ x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, dmg, slow, pierce, fromMapAlly, r: 4.8, life: 1.5 });
   }
 
   _updateUmsCombat(dt, solids) {
     const base = (this.map.gimmicks || []).find((g) => g.type === 'base') || null;
     const spawners = (this.map.gimmicks || []).filter((g) => g.type === 'spawner');
+    const mapAllyIds = new Set((this.map.gimmicks || []).filter((g) => g.type === 'ally').map((g) => g.id));
     const allAllies = [
       ...(this.map.gimmicks || []).filter((g) => g.type === 'ally'),
       ...this.runtimeAllies
@@ -1072,7 +1213,7 @@ export class GameEngine {
       }
     }
 
-    // 4. 아군 포탑 자동 사격
+    // 4. 아군 포탑 자동 사격 (맵 고정 포탑은 멀티플레이에서 권위자만 데미지 집계해 중복 타격 방지)
     for (const ally of allAllies) {
       let cd = (this.allyCd.get(ally.id) ?? 0.3) - dt;
       const t = this._findNearestTarget(ally.x, ally.y, 200);
@@ -1080,20 +1221,21 @@ export class GameEngine {
         const ang = Math.atan2(t.y - ally.y, t.x - ally.x);
         this.allyAim.set(ally.id, ang);
         if (cd <= 0) {
+          const fromMapAlly = mapAllyIds.has(ally.id);
           const tier = (ally.pair || 0) % 4;
           if (tier === 2) {
-            this._fireHeroShot(ally.x, ally.y, ang - 0.2, { dmg: 1.1, pierce: true });
-            this._fireHeroShot(ally.x, ally.y, ang, { dmg: 1.1, pierce: true });
-            this._fireHeroShot(ally.x, ally.y, ang + 0.2, { dmg: 1.1, pierce: true });
+            this._fireHeroShot(ally.x, ally.y, ang - 0.2, { dmg: 1.1, pierce: true, fromMapAlly });
+            this._fireHeroShot(ally.x, ally.y, ang, { dmg: 1.1, pierce: true, fromMapAlly });
+            this._fireHeroShot(ally.x, ally.y, ang + 0.2, { dmg: 1.1, pierce: true, fromMapAlly });
             cd = 0.72;
           } else if (tier === 3) {
-            this._fireHeroShot(ally.x, ally.y, ang, { dmg: 1.1, slow: true });
+            this._fireHeroShot(ally.x, ally.y, ang, { dmg: 1.1, slow: true, fromMapAlly });
             cd = 0.52;
           } else if (tier === 1) {
-            this._fireHeroShot(ally.x, ally.y, ang, { dmg: 1.0 });
+            this._fireHeroShot(ally.x, ally.y, ang, { dmg: 1.0, fromMapAlly });
             cd = 0.28;
           } else {
-            this._fireHeroShot(ally.x, ally.y, ang, { dmg: 1.4 });
+            this._fireHeroShot(ally.x, ally.y, ang, { dmg: 1.4, fromMapAlly });
             cd = 0.52;
           }
         }
@@ -1101,9 +1243,9 @@ export class GameEngine {
       this.allyCd.set(ally.id, cd);
     }
 
-    // 5. 레이드 보스 탄막 발사 (HP > 1일 때)
+    // 5. 레이드 보스 탄막 발사 (HP > 1이고 살아있을 때)
     const boss = this.map.boss;
-    if (boss && Number(boss.hp) > 1 && this.bossHp > 0 && this.hasMovedOnce && this._bossIsGoal()) {
+    if (boss && Number(boss.hp) > 1 && !this.bossDead && this.bossHp > 0 && this.hasMovedOnce && this._bossIsGoal()) {
       this.bossShotCd -= dt;
       if (this.bossShotCd <= 0) {
         const bp = this._getBossPos();
@@ -1152,15 +1294,24 @@ export class GameEngine {
           break;
         }
       }
-      // 레이드 보스 명중
-      if (!hit && boss && Number(boss.hp) > 1 && this.bossHp > 0 && this._bossIsGoal()) {
+      // 레이드 보스 명중 (멀티플레이 방에서는 권위자가 단일 HP·격파 순간을 확정 방송!)
+      if (!hit && boss && Number(boss.hp) > 1 && !this.bossDead && this.bossHp > 0 && this._bossIsGoal()) {
         const bp = this._getBossPos();
         if (Math.hypot(b.x - bp.x, b.y - bp.y) < (boss.r || 28) + b.r) {
-          this.bossHp = Math.max(0, this.bossHp - b.dmg);
           hit = true;
+          this.bossHitFlash = 0.14;
           this._spawnBurst(b.x, b.y, 'coin');
-          if (this.bossHp <= 0) {
-            this._triggerClear();
+          if (this.isMultiRoom) {
+            if (!b.fromMapAlly || this.isBossAuth) {
+              this.onBossDamage({ dmg: b.dmg, x: b.x, y: b.y });
+            }
+          } else {
+            this.bossHp = Math.max(0, Math.round((this.bossHp - b.dmg) * 10) / 10);
+            if (this.bossHp <= 0) {
+              this._finishRaidBoss(this.myName || '');
+            } else {
+              this._emitHud();
+            }
           }
         }
       }
@@ -1278,6 +1429,7 @@ export class GameEngine {
     if (this.springAnim > 0) this.springAnim = Math.max(0, this.springAnim - dt);
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 28);
     if (this.skillCd > 0) this.skillCd = Math.max(0, this.skillCd - dt);
+    if (this.bossHitFlash > 0) this.bossHitFlash = Math.max(0, this.bossHitFlash - dt);
 
     const solids = this._getActiveSolids();
     const mode = this.map.mode || 'drag';
@@ -1473,7 +1625,7 @@ export class GameEngine {
     if (this.map.boss && winRule !== 'survive' && winRule !== 'kill') {
       const bp = this._getBossPos();
       const nearBoss = Math.hypot(this.player.x - bp.x, this.player.y - bp.y) < 150;
-      const bossDraw = { ...this.map.boss, curHp: this.bossHp };
+      const bossDraw = { ...this.map.boss, curHp: this.bossHp, hitFlash: this.bossHitFlash, dead: this.bossDead };
       drawBoss(ctx, bossDraw, this.time, { themeId, highlight: nearBoss, posOverride: bp });
     }
 

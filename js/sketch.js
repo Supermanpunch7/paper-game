@@ -892,10 +892,15 @@ export function drawBoss(ctx, boss, t, { selected = false, highlight = false, th
   const breath = 1 + Math.sin(t * 3.8) * 0.04;
   const sway = Math.sin(t * 2.5) * 0.05;
 
+  const maxHp = Number(boss.hp) || 1;
+  const curHp = typeof boss.curHp === 'number' ? boss.curHp : maxHp;
+  const isDead = Boolean(boss.dead || (maxHp > 1 && curHp <= 0));
+  const hitFlash = Number(boss.hitFlash) || 0;
+
   ctx.save();
   ctx.translate(bx, by);
 
-  if (highlight) {
+  if (highlight && !isDead) {
     const pulse = 1 + Math.sin(t * 6) * 0.08;
     ctx.save();
     ctx.scale(pulse, pulse);
@@ -913,10 +918,16 @@ export function drawBoss(ctx, boss, t, { selected = false, highlight = false, th
   ctx.ellipse(2, r + 3, r * 0.9, 6, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.rotate(sway);
-  ctx.scale(breath, 2 - breath);
+  if (isDead) {
+    ctx.globalAlpha = 0.55;
+    ctx.rotate(0.28);
+    ctx.scale(1.06, 0.86);
+  } else {
+    ctx.rotate(sway);
+    ctx.scale(breath, 2 - breath);
+  }
 
-  const armY = Math.sin(t * 5) * 4;
+  const armY = isDead ? 6 : Math.sin(t * 5) * 4;
   ctx.strokeStyle = INK;
   ctx.lineWidth = 5;
   ctx.lineCap = 'round';
@@ -924,11 +935,11 @@ export function drawBoss(ctx, boss, t, { selected = false, highlight = false, th
   ctx.moveTo(-r + 2, 2); ctx.lineTo(-r - 9, -4 + armY);
   ctx.moveTo(r - 2, 2); ctx.lineTo(r + 9, -4 - armY);
   ctx.stroke();
-  ctx.strokeStyle = '#ff7a45';
+  ctx.strokeStyle = isDead ? '#a3978e' : hitFlash > 0 ? '#fff5c0' : '#ff7a45';
   ctx.lineWidth = 2.4;
   ctx.stroke();
 
-  ctx.fillStyle = '#ff7a45';
+  ctx.fillStyle = isDead ? '#b5a89f' : hitFlash > 0 ? '#ffe082' : '#ff7a45';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.6;
   ctx.lineJoin = 'round';
@@ -937,12 +948,12 @@ export function drawBoss(ctx, boss, t, { selected = false, highlight = false, th
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = '#ffe5b4';
+  ctx.fillStyle = isDead ? '#e5ddd5' : '#ffe5b4';
   ctx.beginPath();
   ctx.ellipse(0, r * 0.36, r * 0.56, r * 0.36, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = '#ffca28';
+  ctx.fillStyle = isDead ? '#d4b86a' : '#ffca28';
   ctx.beginPath();
   ctx.moveTo(-14, -r * 0.82);
   ctx.lineTo(-18, -r - 12);
@@ -955,25 +966,37 @@ export function drawBoss(ctx, boss, t, { selected = false, highlight = false, th
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = '#fff9eb';
-  ctx.beginPath();
-  ctx.arc(-9, -4, 5.5, 0, Math.PI * 2);
-  ctx.arc(9, -4, 5.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
+  if (isDead) {
+    // 격파 시 X자 눈
+    ctx.strokeStyle = '#241e1a';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-13, -8); ctx.lineTo(-5, 0);
+    ctx.moveTo(-5, -8); ctx.lineTo(-13, 0);
+    ctx.moveTo(5, -8); ctx.lineTo(13, 0);
+    ctx.moveTo(13, -8); ctx.lineTo(5, 0);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = '#fff9eb';
+    ctx.beginPath();
+    ctx.arc(-9, -4, 5.5, 0, Math.PI * 2);
+    ctx.arc(9, -4, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
 
-  ctx.fillStyle = '#241e1a';
-  ctx.beginPath();
-  ctx.arc(-8.5, -3.5, 2.7, 0, Math.PI * 2);
-  ctx.arc(8.5, -3.5, 2.7, 0, Math.PI * 2);
-  ctx.fill();
+    ctx.fillStyle = '#241e1a';
+    ctx.beginPath();
+    ctx.arc(-8.5, -3.5, 2.7, 0, Math.PI * 2);
+    ctx.arc(8.5, -3.5, 2.7, 0, Math.PI * 2);
+    ctx.fill();
 
-  ctx.strokeStyle = '#241e1a';
-  ctx.lineWidth = 2.4;
-  ctx.beginPath();
-  ctx.moveTo(-15, -11); ctx.lineTo(-4, -8);
-  ctx.moveTo(15, -11); ctx.lineTo(4, -8);
-  ctx.stroke();
+    ctx.strokeStyle = '#241e1a';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-15, -11); ctx.lineTo(-4, -8);
+    ctx.moveTo(15, -11); ctx.lineTo(4, -8);
+    ctx.stroke();
+  }
 
   ctx.fillStyle = '#8b1e14';
   ctx.strokeStyle = INK;
@@ -993,16 +1016,15 @@ export function drawBoss(ctx, boss, t, { selected = false, highlight = false, th
   ctx.font = '900 10.5px "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
   ctx.fillStyle = theme.dark ? '#ffab8a' : '#a3281d';
   ctx.textAlign = 'center';
-  const maxHp = Number(boss.hp) || 1;
-  const curHp = typeof boss.curHp === 'number' ? boss.curHp : maxHp;
   if (maxHp > 1) {
-    const bw = Math.max(46, r * 1.9);
+    const bw = Math.max(52, r * 2.0);
+    const ratio = Math.max(0, Math.min(1, curHp / maxHp));
     ctx.fillStyle = '#241e1a';
     ctx.fillRect(bx - bw / 2 - 1, by - r - 24, bw + 2, 8);
-    ctx.fillStyle = '#ef4444';
-    ctx.fillRect(bx - bw / 2, by - r - 23, bw * Math.max(0, curHp / maxHp), 6);
-    ctx.fillStyle = theme.dark ? '#ffab8a' : '#a3281d';
-    ctx.fillText(`보스 HP ${Math.ceil(curHp)}`, bx, by + r + 15);
+    ctx.fillStyle = hitFlash > 0 ? '#fde047' : ratio <= 0.25 ? '#f97316' : '#ef4444';
+    ctx.fillRect(bx - bw / 2, by - r - 23, bw * ratio, 6);
+    ctx.fillStyle = isDead ? '#6fae2c' : (theme.dark ? '#ffab8a' : '#a3281d');
+    ctx.fillText(isDead ? '보스 격파!' : `보스 HP ${Math.ceil(curHp)}/${maxHp}`, bx, by + r + 15);
   } else {
     ctx.fillText('보스', bx, by + r + 15);
   }

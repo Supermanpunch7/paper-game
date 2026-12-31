@@ -1,18 +1,18 @@
 // 종이게임 스튜디오 메인 컨트롤러 (맵 목록 / 플레이 / 스튜디오 에디터 / 종이색 / 규칙 / AI 자동 배치 / 공유)
 
-import { createBlankEditorMap } from './maps-seed.js?v=2.7';
-import { renderThumbnail, PAPER_THEMES, getTheme, EMOTE_LIST } from './sketch.js?v=2.7';
-import { GameEngine } from './engine.js?v=2.7';
-import { MapEditor } from './editor.js?v=2.7';
-import { generateAiMap, aiAutoPopulate } from './ai-builder.js?v=2.7';
-import { RoomClient, resolveRoomMap, MAX_ROOM_PLAYERS } from './multi.js?v=2.7';
-import { NotifyCenter } from './notify.js?v=2.7';
-import { sfx } from './sfx.js?v=2.7';
+import { createBlankEditorMap } from './maps-seed.js?v=2.8';
+import { renderThumbnail, PAPER_THEMES, getTheme, EMOTE_LIST } from './sketch.js?v=2.8';
+import { GameEngine } from './engine.js?v=2.8';
+import { MapEditor } from './editor.js?v=2.8';
+import { generateAiMap, aiAutoPopulate } from './ai-builder.js?v=2.8';
+import { RoomClient, resolveRoomMap, MAX_ROOM_PLAYERS } from './multi.js?v=2.8';
+import { NotifyCenter } from './notify.js?v=2.8';
+import { sfx } from './sfx.js?v=2.8';
 import {
   fetchAllMaps, loadMapFromUrl, publishMap, recordPlay, sanitizeMap,
   buildShareUrl, getMyMapIds, getSavedAuthor, setSavedAuthor,
   saveDraft, loadDraft, clearDraft
-} from './store.js?v=2.7';
+} from './store.js?v=2.8';
 
 const $ = (id) => document.getElementById(id);
 
@@ -88,6 +88,8 @@ function keepDraft() {
 }
 
 function goList() {
+  roomAutoSeq += 1;
+  stopClearCelebration();
   if (window.location.search) window.history.replaceState(window.history.state, '', window.location.pathname);
   switchView('list');
   return refreshList();
@@ -174,7 +176,7 @@ const room = new RoomClient({
     if (!resolved) return;
     if (!state.currentMap || state.currentMap.id !== resolved.id) {
       openPlay(resolved, { fromEditor: false, keepRoom: true });
-      room.map = resolved;
+      room.syncBossMap(resolved);
       showToast(`방장의 맵 "${resolved.title}"(으)로 맞췄어요!`);
     }
   },
@@ -187,8 +189,14 @@ const room = new RoomClient({
   onPeerSkill: (ev) => {
     engine.spawnRemoteSkill(ev);
   },
+  onBossState: (st) => {
+    engine.applySyncedBossState(st);
+  },
   onStatus: (st) => {
     state.roomStatus = st;
+    if (typeof engine !== 'undefined' && engine && engine.setMultiRoom) {
+      engine.setMultiRoom(Boolean(st.active), Boolean(st.isBossAuth));
+    }
     syncRoomUi();
   }
 });
@@ -252,7 +260,7 @@ function syncRoomUi() {
   const maxP = st.maxPlayers || MAX_ROOM_PLAYERS;
   const btn = $('btn-play-invite');
   if (st.active && st.code) {
-    btn.textContent = `${st.code} · ${st.count}/${maxP}명`;
+    btn.textContent = `방 ${st.code} · ${st.count}/${maxP}`;
     btn.classList.add('in-room');
   } else {
     btn.textContent = '초대';
@@ -281,7 +289,7 @@ function syncRoomUi() {
     }
 
     $('invite-mode-note').textContent = st.online
-      ? '실시간 서버 연결됨! 친구 폰에서 [방 입장] → 숫자 4자리만 치면 다 같이 보여요.'
+      ? '실시간 서버 연결됨! 친구 폰에서 숫자 4자리만 눌러 접속하면 다 같이 보여요.'
       : st.connecting
         ? '실시간 방 서버에 연결하는 중...'
         : '네트워크를 확인하는 중이에요. 연결되면 다른 폰에서도 숫자 4자리로 바로 입장돼요.';
@@ -307,11 +315,216 @@ function syncRoomUi() {
   }
 }
 
+// ================= 클리어 화려한 색종이·폭죽 축하 연출 =================
+const CLEAR_COLORS = ['#ffca28', '#ff4d8d', '#38bdf8', '#6fae2c', '#ff7a45', '#a855f7', '#fde047', '#fb7185', '#4ade80'];
+let clearFxRaf = 0;
+let clearFxRunning = false;
+
+function stopClearCelebration() {
+  clearFxRunning = false;
+  if (clearFxRaf) {
+    cancelAnimationFrame(clearFxRaf);
+    clearFxRaf = 0;
+  }
+  const cvs = $('clear-fx-canvas');
+  if (cvs) {
+    const ctx = cvs.getContext('2d');
+    if (ctx) ctx.clearRect(0, 0, cvs.width, cvs.height);
+  }
+}
+
+function startClearCelebration() {
+  stopClearCelebration();
+  const cvs = $('clear-fx-canvas');
+  const modal = $('modal-clear');
+  if (!cvs || !modal) return;
+  const ctx = cvs.getContext('2d');
+  if (!ctx) return;
+
+  const rect = modal.getBoundingClientRect();
+  const W = Math.max(320, Math.round(rect.width || window.innerWidth));
+  const H = Math.max(480, Math.round(rect.height || window.innerHeight));
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  cvs.width = Math.round(W * dpr);
+  cvs.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const confetti = [];
+  const sparks = [];
+  const rings = [];
+
+  const spawnConfettiBatch = (count, fromSides = false) => {
+    for (let i = 0; i < count; i++) {
+      const side = fromSides ? (i % 2 === 0 ? 0 : 1) : -1;
+      confetti.push({
+        x: fromSides ? (side === 0 ? -8 : W + 8) : Math.random() * W,
+        y: fromSides ? H * (0.28 + Math.random() * 0.36) : -20 - Math.random() * H * 0.65,
+        vx: fromSides ? (side === 0 ? 1 : -1) * (120 + Math.random() * 210) : (Math.random() - 0.5) * 95,
+        vy: fromSides ? -(150 + Math.random() * 210) : 70 + Math.random() * 130,
+        w: 7 + Math.random() * 7,
+        h: 5 + Math.random() * 6,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 9,
+        flip: Math.random() * Math.PI * 2,
+        vflip: 5 + Math.random() * 7,
+        sway: Math.random() * Math.PI * 2,
+        color: CLEAR_COLORS[Math.floor(Math.random() * CLEAR_COLORS.length)],
+        shape: Math.random() < 0.22 ? 'star' : Math.random() < 0.3 ? 'ribbon' : 'paper'
+      });
+    }
+  };
+
+  const spawnFirework = (fx, fy, playSfx = false) => {
+    const baseColor = CLEAR_COLORS[Math.floor(Math.random() * CLEAR_COLORS.length)];
+    const altColor = CLEAR_COLORS[Math.floor(Math.random() * CLEAR_COLORS.length)];
+    rings.push({ x: fx, y: fy, r: 8, maxR: 78 + Math.random() * 34, life: 0.48, maxLife: 0.48, color: baseColor });
+    const n = 36 + Math.floor(Math.random() * 14);
+    for (let i = 0; i < n; i++) {
+      const ang = (Math.PI * 2 * i) / n + (Math.random() - 0.5) * 0.14;
+      const spd = 75 + Math.random() * 165;
+      sparks.push({
+        x: fx,
+        y: fy,
+        px: fx,
+        py: fy,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        r: 2.2 + Math.random() * 2.6,
+        color: i % 3 === 0 ? '#fff9db' : (i % 2 === 0 ? baseColor : altColor),
+        life: 0.72 + Math.random() * 0.48,
+        maxLife: 1.2
+      });
+    }
+    if (playSfx) sfx.fireworkPop();
+  };
+
+  // 시작과 동시에 양옆 색종이 대포 + 하늘 폭죽 3연발!
+  spawnConfettiBatch(95, false);
+  spawnConfettiBatch(55, true);
+  spawnFirework(W * 0.26, H * 0.22, false);
+  setTimeout(() => { if (clearFxRunning) spawnFirework(W * 0.74, H * 0.18, true); }, 240);
+  setTimeout(() => { if (clearFxRunning) spawnFirework(W * 0.5, H * 0.28, true); }, 520);
+
+  clearFxRunning = true;
+  let last = performance.now();
+  let fwTimer = 0.85;
+
+  const drawStar = (x, y, r) => {
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = (Math.PI * i) / 5 - Math.PI / 2;
+      const rr = i % 2 === 0 ? r : r * 0.45;
+      if (i === 0) ctx.moveTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+      else ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+    }
+    ctx.closePath();
+    ctx.fill();
+  };
+
+  const loop = (now) => {
+    if (!clearFxRunning) return;
+    const dt = Math.min(0.05, Math.max(0.004, (now - last) / 1000));
+    last = now;
+
+    ctx.clearRect(0, 0, W, H);
+
+    // 주기적으로 하늘 폭죽 발사 & 색종이 보충
+    fwTimer -= dt;
+    if (fwTimer <= 0) {
+      spawnFirework(W * (0.16 + Math.random() * 0.68), H * (0.11 + Math.random() * 0.34), true);
+      if (confetti.length < 135) spawnConfettiBatch(18, false);
+      fwTimer = 0.68 + Math.random() * 0.42;
+    }
+
+    // 폭죽 충격파 링
+    for (let i = rings.length - 1; i >= 0; i--) {
+      const rg = rings[i];
+      rg.life -= dt;
+      if (rg.life <= 0) { rings.splice(i, 1); continue; }
+      const p = 1 - rg.life / rg.maxLife;
+      ctx.save();
+      ctx.globalAlpha = (1 - p) * 0.72;
+      ctx.strokeStyle = rg.color;
+      ctx.lineWidth = 4 * (1 - p) + 1;
+      ctx.beginPath();
+      ctx.arc(rg.x, rg.y, rg.r + (rg.maxR - rg.r) * p, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 폭죽 불꽃 꼬리
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const s = sparks[i];
+      s.life -= dt;
+      if (s.life <= 0) { sparks.splice(i, 1); continue; }
+      s.px = s.x;
+      s.py = s.y;
+      s.vx *= Math.pow(0.28, dt);
+      s.vy = s.vy * Math.pow(0.32, dt) + 130 * dt;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      const a = Math.max(0, Math.min(1, s.life / 0.55));
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = s.r * 1.15;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(s.px, s.py);
+      ctx.lineTo(s.x, s.y);
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r * 0.55, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 팔랑팔랑 날리는 색종이들
+    for (let i = confetti.length - 1; i >= 0; i--) {
+      const c = confetti[i];
+      c.sway += dt * 3.4;
+      c.rot += c.vrot * dt;
+      c.flip += c.vflip * dt;
+      c.vx *= Math.pow(0.45, dt);
+      c.vy = Math.min(165, c.vy + 145 * dt);
+      c.x += (c.vx + Math.sin(c.sway) * 32) * dt;
+      c.y += c.vy * dt;
+      if (c.y > H + 26) {
+        c.y = -18 - Math.random() * 40;
+        c.x = Math.random() * W;
+        c.vy = 60 + Math.random() * 90;
+        c.vx = (Math.random() - 0.5) * 40;
+      }
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.rotate(c.rot);
+      ctx.scale(Math.max(0.18, Math.abs(Math.cos(c.flip))), 1);
+      ctx.fillStyle = c.color;
+      ctx.strokeStyle = 'rgba(43,26,20,0.45)';
+      ctx.lineWidth = 1;
+      if (c.shape === 'star') {
+        drawStar(0, 0, c.w * 0.72);
+      } else if (c.shape === 'ribbon') {
+        ctx.fillRect(-c.w * 0.7, -c.h * 0.3, c.w * 1.4, c.h * 0.6);
+      } else {
+        ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h);
+        ctx.strokeRect(-c.w / 2, -c.h / 2, c.w, c.h);
+      }
+      ctx.restore();
+    }
+
+    clearFxRaf = requestAnimationFrame(loop);
+  };
+  clearFxRaf = requestAnimationFrame(loop);
+}
+
 // ================= 플레이 엔진 =================
 const engine = new GameEngine($('play-canvas'), {
   onHud: ({
     tries, elapsedMs, started, coinsGot, coinsTotal, hasShield, winRule, surviveLeft,
     kills = 0, killGoal = 15, gold = 0, heroLv = 1, buildTower = false, baseHp = null,
+    bossHp = null, bossMaxHp = null,
     skillReady = true, skillCd = 0
   }) => {
     const ps = engine.getPlayerState();
@@ -331,6 +544,7 @@ const engine = new GameEngine($('play-canvas'), {
 
     const extra = $('play-extra');
     const bits = [];
+    if (bossMaxHp !== null && bossMaxHp > 1) bits.push(`HP ${Math.ceil(Math.max(0, bossHp || 0))}/${bossMaxHp}`);
     if (winRule === 'kill') bits.push(`처치 ${kills}/${killGoal}`);
     else if (kills > 0) bits.push(`${kills}킬`);
     if (baseHp !== null) bits.push(`기지 ${baseHp}`);
@@ -360,6 +574,11 @@ const engine = new GameEngine($('play-canvas'), {
   },
   onPushPeer: (ev) => room.sendPush(ev),
   onSkill: (ev) => room.sendSkill(ev),
+  onBossDamage: (ev) => room.reportBossDamage(ev),
+  onRaidReset: () => {
+    stopClearCelebration();
+    $('modal-clear').classList.add('hidden');
+  },
   onHit: (type) => {
     showPlayBanner(
       type === 'bomb' ? '펑! 폭탄이다!'
@@ -373,7 +592,7 @@ const engine = new GameEngine($('play-canvas'), {
     );
   },
   onBanner: (msg) => showPlayBanner(msg),
-  onClear: ({ elapsedMs, tries }) => {
+  onClear: ({ elapsedMs, tries, killerName = '' }) => {
     engine.setMyEmote('win');
     room.sendEmote('win');
     if (state.testingFromEditor) {
@@ -390,12 +609,14 @@ const engine = new GameEngine($('play-canvas'), {
         : winRule === 'coins'
           ? '모든 코인 수집!'
           : isRaid
-            ? '레이드 보스 토벌!'
+            ? (killerName && room.code ? `${killerName} 결정타!` : '레이드 보스 토벌!')
             : '만세! 클리어!';
+    $('clear-heading').textContent = isRaid ? '보스 격파!' : '만세! 성공!';
     $('clear-map-name').textContent = state.currentMap ? state.currentMap.title : '';
     $('clear-time').textContent = `${(elapsedMs / 1000).toFixed(1)}초`;
     $('clear-tries').textContent = `${tries}회`;
     $('modal-clear').classList.remove('hidden');
+    startClearCelebration();
   }
 });
 engine.setMyProfile(room.name);
@@ -586,8 +807,12 @@ function renderMapList() {
   });
 }
 
+let roomAutoSeq = 0;
+
 // ================= 플레이 화면 =================
-async function openPlay(map, { fromEditor = false, keepRoom = false } = {}) {
+async function openPlay(map, { fromEditor = false, keepRoom = false, autoCreateRoom = true } = {}) {
+  const mySeq = ++roomAutoSeq;
+  stopClearCelebration();
   // 다른 맵으로 넘어가면 이전 맵의 방에서는 나옴 (방장 맵 동기화 시에는 방 유지)
   if (!keepRoom && room.code && (!room.map || room.map.id !== map.id)) room.leave();
   state.currentMap = map;
@@ -647,6 +872,18 @@ async function openPlay(map, { fromEditor = false, keepRoom = false } = {}) {
 
   engine.load(map);
   switchView('play');
+
+  // 게임 시작 시 방 위에 고유 4자리 방 번호를 항상 띄워 친구가 바로 보고 들어올 수 있게 자동 방 생성!
+  if (!fromEditor && autoCreateRoom && !room.code) {
+    $('btn-play-invite').textContent = '방 생성중...';
+    room.createRoom(map, {
+      maxPlayers: room.maxPlayers || MAX_ROOM_PLAYERS,
+      initialBossHp: engine.isRaidBossMap() ? engine.bossHp : null
+    }).then(() => {
+      if (mySeq !== roomAutoSeq || state.view !== 'play') return;
+      syncRoomUi();
+    }).catch(() => {});
+  }
 
   if (!fromEditor && map.id) {
     map.plays = (map.plays || 0) + 1;
@@ -865,22 +1102,31 @@ function bindEvents() {
     state.testingFromEditor = false;
     switchView('editor');
   });
-  $('btn-play-retry').addEventListener('click', () => engine.restartAll());
+  const handleRetry = (fromClearModal = false) => {
+    if (fromClearModal) {
+      stopClearCelebration();
+      $('modal-clear').classList.add('hidden');
+    }
+    if (room.code && engine.isRaidBossMap()) {
+      if (engine.bossDead || engine.cleared || fromClearModal) {
+        room.resetRaidBoss();
+        return;
+      }
+      engine.restartKeepBoss();
+      return;
+    }
+    engine.restartAll();
+  };
+  $('btn-play-retry').addEventListener('click', () => handleRetry(false));
   $('btn-play-share').addEventListener('click', () => { if (state.currentMap) { sfx.tap(); openShareModalForExisting(state.currentMap); } });
   $('btn-play-edit').addEventListener('click', () => { if (state.currentMap) { sfx.tap(); openEditor(state.currentMap); } });
 
-  $('btn-clear-retry').addEventListener('click', () => { $('modal-clear').classList.add('hidden'); engine.restartAll(); });
-  $('btn-clear-share').addEventListener('click', () => { $('modal-clear').classList.add('hidden'); if (state.currentMap) openShareModalForExisting(state.currentMap); });
+  $('btn-clear-retry').addEventListener('click', () => { sfx.tap(); handleRetry(true); });
   $('btn-clear-list').addEventListener('click', async () => {
+    sfx.tap();
+    stopClearCelebration();
     $('modal-clear').classList.add('hidden');
     leaveToList();
-  });
-  $('btn-clear-next').addEventListener('click', () => {
-    $('modal-clear').classList.add('hidden');
-    const list = getFilteredMaps();
-    const idx = list.findIndex((m) => state.currentMap && m.id === state.currentMap.id);
-    const next = list[(idx + 1) % list.length] || list[0];
-    if (next) openPlay(next, { fromEditor: false });
   });
 
   // 에디터 상단 & 스튜디오 바
@@ -1161,20 +1407,54 @@ function bindEvents() {
     }
   });
 
-  // 친구 초대 / 같이하기 방 모달
+  // 친구 초대 / 같이하기 방 모달 (5세도 쉬운 숫자패드 기본, 설정은 1탭 펼치기)
   const openInviteModal = async () => {
     if (!state.currentMap) return;
     sfx.tap();
     $('invite-nick-input').value = room.name;
     $('invite-join-input').value = '';
+    $('invite-more-panel').classList.add('hidden');
+    $('btn-invite-more').setAttribute('aria-expanded', 'false');
     $('modal-invite').classList.remove('hidden');
     if (!room.code) {
       $('invite-room-code').textContent = '생성중';
-      await room.createRoom(state.currentMap, { maxPlayers: room.maxPlayers || MAX_ROOM_PLAYERS });
+      await room.createRoom(state.currentMap, {
+        maxPlayers: room.maxPlayers || MAX_ROOM_PLAYERS,
+        initialBossHp: engine.isRaidBossMap() ? engine.bossHp : null
+      });
     }
     syncRoomUi();
   };
   $('btn-play-invite').addEventListener('click', openInviteModal);
+
+  $('btn-invite-more').addEventListener('click', () => {
+    sfx.tap();
+    const panel = $('invite-more-panel');
+    const open = panel.classList.toggle('hidden') === false;
+    $('btn-invite-more').setAttribute('aria-expanded', String(open));
+  });
+
+  // 큼직한 1~9·0·⌫ 숫자 키패드 공통 연결 (친구초대 모달 & 방입장 모달 모두 지원)
+  document.querySelectorAll('.numpad-grid[data-numpad-for]').forEach((grid) => {
+    const input = $(grid.dataset.numpadFor);
+    if (!input) return;
+    grid.querySelectorAll('.numpad-key').forEach((keyBtn) => {
+      keyBtn.addEventListener('click', () => {
+        sfx.tap();
+        const cur = String(input.value || '').replace(/[^0-9]/g, '').slice(0, 4);
+        if (keyBtn.dataset.act === 'bs') {
+          input.value = cur.slice(0, -1);
+          return;
+        }
+        const digit = keyBtn.dataset.digit;
+        if (digit !== undefined && cur.length < 4) {
+          input.value = cur + digit;
+        }
+      });
+    });
+  });
+  $('btn-invite-clear-num').addEventListener('click', () => { sfx.tap(); $('invite-join-input').value = ''; });
+  $('btn-join-clear-num').addEventListener('click', () => { sfx.tap(); $('join-code-input').value = ''; });
 
   $('invite-nick-input').addEventListener('change', (e) => {
     room.setProfile(e.target.value);
@@ -1241,7 +1521,7 @@ function bindEvents() {
       }
       const maxPlayers = (info && info.maxPlayers) || MAX_ROOM_PLAYERS;
       closeModalIds.forEach((id) => $(id).classList.add('hidden'));
-      await openPlay(targetMap, { fromEditor: false, keepRoom: false });
+      await openPlay(targetMap, { fromEditor: false, keepRoom: false, autoCreateRoom: false });
       await room.joinRoom(code, targetMap, { hasHostMap, maxPlayers });
       showToast(
         hasHostMap
@@ -1303,7 +1583,6 @@ function bindEvents() {
     sfx.tap();
     $('join-code-input').value = '';
     $('modal-join').classList.remove('hidden');
-    setTimeout(() => $('join-code-input').focus(), 60);
   });
   $('btn-join-close').addEventListener('click', () => $('modal-join').classList.add('hidden'));
   $('btn-join-confirm').addEventListener('click', () => {
@@ -1366,7 +1645,7 @@ async function boot() {
   }
 
   if (sharedMap) {
-    await openPlay(sharedMap, { fromEditor: false });
+    await openPlay(sharedMap, { fromEditor: false, autoCreateRoom: !(roomCode && !roomFull) });
     if (roomCode) {
       if (roomFull) {
         showToast(`방 ${roomCode} 정원이 가득 찼어요! (${roomCount}/${roomMaxPlayers}명) 혼자 플레이할 수 있어요`);

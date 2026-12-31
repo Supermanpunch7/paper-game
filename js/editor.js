@@ -4,9 +4,9 @@ import {
   PAPER_W, PAPER_H, MARGIN_L, MARGIN_R, MARGIN_T, MARGIN_B,
   drawPaperBase, drawWall, drawObstacleTrack, drawObstacle, drawGimmick,
   drawStartFlag, drawBoss
-} from './sketch.js?v=2.7';
-import { createFourFloorWalls } from './maps-seed.js?v=2.7';
-import { sfx } from './sfx.js?v=2.7';
+} from './sketch.js?v=2.8';
+import { createFourFloorWalls } from './maps-seed.js?v=2.8';
+import { sfx } from './sfx.js?v=2.8';
 
 const MAX_WALLS = 120;
 const MAX_OBS = 120;

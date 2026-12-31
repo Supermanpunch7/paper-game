@@ -1,4 +1,4 @@
-// 종이게임 실시간 멀티플레이 방 클라이언트 (v2.7)
+// 종이게임 실시간 멀티플레이 방 클라이언트 (v2.8)
 // - 4자리 숫자 방 코드만으로 서로 다른 폰(SKT/KT/LGU+/Wi-Fi) 즉시 실시간 연결!
 // - 방장 최대 인원 제한 설정 (2~7명) + 정원 초과 자동 차단
 // - 모든 접속 친구 실시간 위치 보간·이모티콘·밀기·특기 파동 동기화
@@ -7,7 +7,7 @@
 //   2) Vercel /api/room (Vercel 배포·로컬 서버 환경 병행 지원)
 //   3) BroadcastChannel (같은 기기 탭 간 오프라인 폴백)
 
-import { encodeMapToParam, decodeMapFromParam, sanitizeMap } from './store.js?v=2.7';
+import { encodeMapToParam, decodeMapFromParam, sanitizeMap } from './store.js?v=2.8';
 
 const KEY_PID = 'paper_game_pid_v1';
 const KEY_NAME = 'paper_game_nick_v1';
@@ -313,7 +313,7 @@ function packMapMeta(map, hostPid, maxPlayers, count = 1) {
 }
 
 export class RoomClient {
-  constructor({ onPeers, onStatus, onPeerEmote, onRoomMap, onFull, onPushed, onPeerSkill, getMyState } = {}) {
+  constructor({ onPeers, onStatus, onPeerEmote, onRoomMap, onFull, onPushed, onPeerSkill, onBossState, getMyState } = {}) {
     this.pid = getOrCreatePid();
     this.name = getPlayerName();
     this.color = getPlayerColor();
@@ -324,6 +324,7 @@ export class RoomClient {
     this.onFull = onFull || (() => {});
     this.onPushed = onPushed || (() => {});
     this.onPeerSkill = onPeerSkill || (() => {});
+    this.onBossState = onBossState || (() => {});
     this.getMyState = getMyState || null;
 
     this.code = '';
@@ -354,6 +355,9 @@ export class RoomClient {
     this.lastSentPosKey = '';
     this.lastSentAt = 0;
 
+    this.bossState = null;
+    this.pendingBossState = null;
+
     this.bc = null;
     this.mqttConns = [];
     this._probeStash = null;
@@ -365,6 +369,205 @@ export class RoomClient {
 
   _mapTopic(code) {
     return `${MQTT_NS}/m/${code}`;
+  }
+
+  _bossTopic(code) {
+    return `${MQTT_NS}/b/${code}`;
+  }
+
+  // 레이드 보스 HP·격파 권위자 판정: 방장이 최우선, 방장이 없으면 모든 피어가 동일한 최소 PID로 자동 합의
+  isBossAuthority() {
+    if (!this.code) return true;
+    if (this.isHost) return true;
+    for (const p of this.peerMap.values()) {
+      if (p.isHost) return false;
+    }
+    for (const pid of this.peerMap.keys()) {
+      if (pid < this.pid) return false;
+    }
+    return true;
+  }
+
+  _initBossForMap(map, initialHp = null) {
+    const winRule = (map && map.winRule) || 'boss';
+    const maxHp = map && map.boss && winRule !== 'survive' && winRule !== 'kill'
+      ? Math.max(1, Number(map.boss.hp) || 1)
+      : 1;
+    if (!map || maxHp <= 1) {
+      this.bossState = null;
+      return;
+    }
+    const startHp = initialHp !== null && Number.isFinite(Number(initialHp))
+      ? Math.max(0, Math.min(maxHp, Math.round(Number(initialHp) * 10) / 10))
+      : maxHp;
+    this.bossState = {
+      mapId: map.id || '',
+      gen: 1,
+      seq: 0,
+      maxHp,
+      hp: startHp,
+      dead: startHp <= 0,
+      killerName: '',
+      at: Date.now()
+    };
+    if (this.pendingBossState && this.pendingBossState.mapId === this.bossState.mapId) {
+      const buf = this.pendingBossState;
+      this.pendingBossState = null;
+      this._applyIncomingBossState(buf);
+    }
+  }
+
+  syncBossMap(map) {
+    this.map = map;
+    this._initBossForMap(map);
+    if (this.bossState) {
+      this.onBossState({ ...this.bossState, reset: false });
+      if (this.code && this.isBossAuthority()) {
+        this._broadcastBossState({ reset: false });
+      }
+    }
+  }
+
+  _broadcastBossState({ hitBy = '', x = null, y = null, reset = false, byName = '' } = {}) {
+    if (!this.code || !this.bossState) return;
+    const payload = {
+      t: 'boss_state',
+      mid: this._nextMid(),
+      code: this.code,
+      pid: this.pid,
+      mapId: this.bossState.mapId,
+      gen: this.bossState.gen,
+      seq: this.bossState.seq,
+      maxHp: this.bossState.maxHp,
+      hp: this.bossState.hp,
+      dead: this.bossState.dead,
+      killerName: this.bossState.killerName || '',
+      hitBy: hitBy || '',
+      byName: byName || '',
+      x: x !== null && x !== undefined ? Math.round(Number(x)) : null,
+      y: y !== null && y !== undefined ? Math.round(Number(y)) : null,
+      reset: Boolean(reset),
+      at: Date.now()
+    };
+    if (this.bc) {
+      try { this.bc.postMessage(payload); } catch {}
+    }
+    this._mqttPublish(this._roomTopic(this.code), payload, false);
+    this._mqttPublish(this._bossTopic(this.code), payload, true);
+    if (this.apiAvailable === true) {
+      this._tryApi('./api/room?action=event', {
+        method: 'POST',
+        body: JSON.stringify({ code: this.code, event: payload })
+      }, 1200).catch(() => {});
+    }
+  }
+
+  _applyAuthoritativeBossDamage({ dmg, x, y, byName }) {
+    if (!this.bossState || this.bossState.dead) return;
+    const d = Math.max(0.1, Math.min(25, Number(dmg) || 0));
+    const nextHp = Math.max(0, Math.round((this.bossState.hp - d) * 10) / 10);
+    this.bossState.hp = nextHp;
+    this.bossState.seq = (this.bossState.seq || 0) + 1;
+    this.bossState.at = Date.now();
+    if (nextHp <= 0) {
+      this.bossState.hp = 0;
+      this.bossState.dead = true;
+      this.bossState.killerName = String(byName || this.name || '친구').slice(0, 12);
+    }
+    this._broadcastBossState({ hitBy: byName || this.name, x, y, reset: false });
+    this.onBossState({ ...this.bossState, hitBy: byName || this.name, x, y, reset: false });
+  }
+
+  _applyIncomingBossState(msg) {
+    if (!msg || typeof msg !== 'object') return;
+    const mapId = String(msg.mapId || '');
+    const curMapId = this.map ? (this.map.id || '') : '';
+    if (mapId && curMapId && mapId !== curMapId) {
+      // 아직 맵이 동기화되기 전 도착한 보스 상태는 버퍼링
+      this.pendingBossState = msg;
+      return;
+    }
+    const maxHp = Math.max(1, Number(msg.maxHp) || (this.bossState ? this.bossState.maxHp : 1));
+    const gen = Math.max(1, Number(msg.gen) || 1);
+    const seq = Math.max(0, Number(msg.seq) || 0);
+    const hp = Math.max(0, Math.min(maxHp, Math.round((Number(msg.hp) || 0) * 10) / 10));
+    const dead = Boolean(msg.dead || hp <= 0);
+
+    const cur = this.bossState;
+    const isNewGen = Boolean(cur && gen > (cur.gen || 1));
+    const accept = !cur
+      || isNewGen
+      || (gen === (cur.gen || 1) && (
+        seq > (cur.seq || 0)
+        || (dead && !cur.dead)
+        || hp < (cur.hp ?? maxHp)
+      ));
+    if (!accept) return;
+
+    this.bossState = {
+      mapId: mapId || curMapId,
+      gen,
+      seq,
+      maxHp,
+      hp: dead ? 0 : hp,
+      dead,
+      killerName: String(msg.killerName || (cur ? cur.killerName : '') || '').slice(0, 12),
+      at: Date.now()
+    };
+    this.onBossState({
+      ...this.bossState,
+      hitBy: String(msg.hitBy || '').slice(0, 12),
+      byName: String(msg.byName || '').slice(0, 12),
+      x: msg.x !== null && msg.x !== undefined ? Number(msg.x) : null,
+      y: msg.y !== null && msg.y !== undefined ? Number(msg.y) : null,
+      reset: Boolean(isNewGen || msg.reset)
+    });
+  }
+
+  reportBossDamage({ dmg, x, y } = {}) {
+    if (!this.code || !this.bossState || this.bossState.dead) return;
+    if (this.isBossAuthority()) {
+      this._applyAuthoritativeBossDamage({ dmg, x, y, byName: this.name });
+      return;
+    }
+    const payload = {
+      t: 'boss_dmg',
+      mid: this._nextMid(),
+      code: this.code,
+      pid: this.pid,
+      name: this.name,
+      mapId: this.bossState.mapId,
+      gen: this.bossState.gen,
+      dmg: Math.max(0.1, Math.min(25, Math.round((Number(dmg) || 0) * 10) / 10)),
+      x: Math.round(Number(x) || 0),
+      y: Math.round(Number(y) || 0)
+    };
+    if (this.bc) {
+      try { this.bc.postMessage(payload); } catch {}
+    }
+    this._mqttPublish(this._roomTopic(this.code), payload, false);
+    if (this.apiAvailable === true) {
+      this._tryApi('./api/room?action=event', {
+        method: 'POST',
+        body: JSON.stringify({ code: this.code, event: payload })
+      }, 1200).catch(() => {});
+    }
+  }
+
+  resetRaidBoss() {
+    if (!this.code || !this.bossState) return;
+    const nextGen = (this.bossState.gen || 1) + 1;
+    this.bossState = {
+      ...this.bossState,
+      gen: nextGen,
+      seq: 0,
+      hp: this.bossState.maxHp,
+      dead: false,
+      killerName: '',
+      at: Date.now()
+    };
+    this._broadcastBossState({ reset: true, byName: this.name });
+    this.onBossState({ ...this.bossState, reset: true, byName: this.name });
   }
 
   _nextMid() {
@@ -554,6 +757,7 @@ export class RoomClient {
       };
       conn.subscribe(this._roomTopic(code));
       conn.subscribe(this._mapTopic(code));
+      conn.subscribe(this._bossTopic(code));
       return true;
     };
 
@@ -800,7 +1004,7 @@ export class RoomClient {
     return mqttInfo || bcInfo || apiInfo || null;
   }
 
-  async createRoom(map, { maxPlayers = MAX_ROOM_PLAYERS, preferredCode = '' } = {}) {
+  async createRoom(map, { maxPlayers = MAX_ROOM_PLAYERS, preferredCode = '', initialBossHp = null } = {}) {
     this.leave();
     this.map = map;
     this.isHost = true;
@@ -817,7 +1021,7 @@ export class RoomClient {
       this.persistent = Boolean(apiRes.persistent);
     }
 
-    this._startRoom(code, map, { isHost: true, maxPlayers: this.maxPlayers });
+    this._startRoom(code, map, { isHost: true, maxPlayers: this.maxPlayers, initialBossHp });
     return { code: this.code, online: this.online, persistent: this.persistent, maxPlayers: this.maxPlayers };
   }
 
@@ -836,7 +1040,7 @@ export class RoomClient {
     this._startRoom(code, map, { isHost: false, maxPlayers: this.maxPlayers });
   }
 
-  _startRoom(code, map, { isHost = false, maxPlayers = MAX_ROOM_PLAYERS } = {}) {
+  _startRoom(code, map, { isHost = false, maxPlayers = MAX_ROOM_PLAYERS, initialBossHp = null } = {}) {
     this.code = code;
     this.map = map;
     this.isHost = isHost;
@@ -849,6 +1053,7 @@ export class RoomClient {
     this.mqttOnline = false;
     this.connecting = true;
     this.online = this.apiAvailable === true;
+    this._initBossForMap(map, isHost ? initialBossHp : null);
 
     if (typeof BroadcastChannel !== 'undefined') {
       this.bc = new BroadcastChannel(`paper_game_room_${code}`);
@@ -889,6 +1094,7 @@ export class RoomClient {
 
     this._pruneAndEmitPeers();
     this._broadcastPos(true);
+    if (isHost && this.bossState) this._broadcastBossState({ reset: false });
     if (this.apiAvailable === true) this._apiSyncNow();
 
     this.timer = setInterval(() => {
@@ -913,6 +1119,7 @@ export class RoomClient {
       c.onClose = () => this._onMqttDrop(code);
       c.subscribe(this._roomTopic(code));
       c.subscribe(this._mapTopic(code));
+      c.subscribe(this._bossTopic(code));
     }
 
     this._onMqttReady(code);
@@ -951,8 +1158,12 @@ export class RoomClient {
         }
         for (const c of pool.active) c.onClose = () => this._onMqttDrop(myCode);
         this.mqttConns = pool.active;
-        if (this.isHost) this._publishMapAnnouncement(true);
-        else this._broadcastPos(true);
+        if (this.isHost) {
+          this._publishMapAnnouncement(true);
+          if (this.bossState) this._broadcastBossState({ reset: false });
+        } else {
+          this._broadcastPos(true);
+        }
       });
     });
   }
@@ -961,6 +1172,7 @@ export class RoomClient {
     if (this.code !== code) return;
     if (this.isHost) {
       this._publishMapAnnouncement(true);
+      if (this.bossState) this._broadcastBossState({ reset: false });
     } else {
       this._mqttPublish(this._roomTopic(code), {
         t: 'hello',
@@ -1050,10 +1262,13 @@ export class RoomClient {
         this._mqttPublish(this._roomTopic(this.code), fullMsg, false);
         return;
       }
-      // 방에 자리가 있으면 내 위치와 맵 정보를 즉시 회신해 모두 서로 보이게!
+      // 방에 자리가 있으면 내 위치와 맵·보스 상태를 즉시 회신해 모두 서로 보이게!
       this._broadcastPos(true);
       if (this.map && (this.isHost || msg.needMap)) {
         this._publishMapAnnouncement(this.isHost);
+      }
+      if (this.isBossAuthority() && this.bossState) {
+        this._broadcastBossState({ reset: false });
       }
       return;
     }
@@ -1110,6 +1325,7 @@ export class RoomClient {
         pid: p.pid,
         name: String(p.name || '친구').slice(0, 12),
         color: p.color || '#ff7a45',
+        isHost: Boolean(p.isHost),
         x: Number(p.x) || 54,
         y: Number(p.y) || 590,
         cleared: Boolean(p.cleared),
@@ -1124,10 +1340,30 @@ export class RoomClient {
       }
       this._pruneAndEmitPeers();
       if (isNew) {
-        // 새 친구를 처음 발견하면 내 위치도 즉시 되돌려줘서 쌍방 바로 보이게!
+        // 새 친구를 처음 발견하면 내 위치·보스 상태도 즉시 되돌려줘서 쌍방 바로 동기화!
         this._broadcastPos(true);
         if (this.isHost) this._publishMapAnnouncement(true);
+        if (this.isBossAuthority() && this.bossState) this._broadcastBossState({ reset: false });
       }
+      return;
+    }
+
+    if (msg.t === 'boss_dmg') {
+      if (!this.isBossAuthority() || !this.bossState || this.bossState.dead) return;
+      if (msg.mapId && this.bossState.mapId && msg.mapId !== this.bossState.mapId) return;
+      if ((Number(msg.gen) || 1) !== (this.bossState.gen || 1)) return;
+      this._applyAuthoritativeBossDamage({
+        dmg: Number(msg.dmg) || 0,
+        x: msg.x !== undefined ? Number(msg.x) : null,
+        y: msg.y !== undefined ? Number(msg.y) : null,
+        byName: String(msg.name || '친구').slice(0, 12)
+      });
+      return;
+    }
+
+    if (msg.t === 'boss_state') {
+      if (topic === this._bossTopic(this.code) && msg.at && now - msg.at > RETAIN_MAX_AGE_MS) return;
+      this._applyIncomingBossState(msg);
       return;
     }
 
@@ -1157,6 +1393,7 @@ export class RoomClient {
         pid: msg.pid,
         name: msg.name || '친구',
         color: msg.color || '#ff7a45',
+        isHost: false,
         x: 54,
         y: 590,
         cleared: false
@@ -1195,6 +1432,7 @@ export class RoomClient {
         pid: this.pid,
         name: this.name,
         color: this.color,
+        isHost: this.isHost,
         x: this.lastPos.x,
         y: this.lastPos.y,
         cleared: this.lastPos.cleared,
@@ -1232,6 +1470,7 @@ export class RoomClient {
       count: this.peers.length + 1,
       maxPlayers: this.maxPlayers,
       isHost: this.isHost,
+      isBossAuth: this.isBossAuthority(),
       online: this.online,
       connecting: this.connecting,
       via: this.mqttOnline ? 'mqtt' : this.apiAvailable === true ? 'api' : 'local',
@@ -1250,6 +1489,7 @@ export class RoomClient {
         pid: this.pid,
         name: this.name,
         color: this.color,
+        isHost: this.isHost,
         x: this.lastPos.x,
         y: this.lastPos.y,
         cleared: this.lastPos.cleared,
@@ -1284,6 +1524,9 @@ export class RoomClient {
         this._handleIncoming(this._roomTopic(this.code), ev);
       }
     }
+    if (data.boss) {
+      this._applyIncomingBossState(data.boss);
+    }
     this._pruneAndEmitPeers();
   }
 
@@ -1304,6 +1547,7 @@ export class RoomClient {
       this._mqttPublish(this._roomTopic(this.code), bye, false);
       if (this.isHost && this.peers.length === 0) {
         this._mqttPublish(this._mapTopic(this.code), '', true);
+        this._mqttPublish(this._bossTopic(this.code), '', true);
       }
       if (this.apiAvailable === true) {
         fetch('./api/room?action=leave', {
@@ -1331,6 +1575,8 @@ export class RoomClient {
     this.peers = [];
     this.peerMap.clear();
     this.seenEmoteAt.clear();
+    this.bossState = null;
+    this.pendingBossState = null;
     this.onPeers([]);
     this._emitStatus();
   }
