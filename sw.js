@@ -1,19 +1,33 @@
 // 종이게임 PWA Service Worker — 앱 설치 + 폰 알림바(Web Push & 로컬 알림) + 배지 + Network-First 자동 최신화
-const APP_BUILD = 'v2.18';
+const APP_BUILD = 'v2.19';
 const CACHE_NAME = `paper-game-cache-${APP_BUILD}`;
 const PRECACHE = [
   './',
   './index.html',
-  './manifest.webmanifest?v=2.18',
-  './icon-192.png?v=2.18',
-  './icon-512.png?v=2.18',
-  './badge-96.png?v=2.18'
+  './style.css?v=2.19',
+  './manifest.webmanifest?v=2.19',
+  './icon-192.png?v=2.19',
+  './icon-512.png?v=2.19',
+  './badge-96.png?v=2.19',
+  './js/app.js?v=2.19',
+  './js/engine.js?v=2.19',
+  './js/editor.js?v=2.19',
+  './js/sketch.js?v=2.19',
+  './js/sfx.js?v=2.19',
+  './js/store.js?v=2.19',
+  './js/maps-seed.js?v=2.19',
+  './js/paper-themes.js?v=2.19',
+  './js/ai-builder.js?v=2.19',
+  './js/multi.js?v=2.19',
+  './js/notify.js?v=2.19'
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(PRECACHE).catch(() => {}))
+      .then((cache) => Promise.all(
+        PRECACHE.map((url) => cache.add(url).catch(() => {}))
+      ))
       .then(() => self.skipWaiting())
   );
 });
@@ -32,9 +46,16 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin || url.pathname.includes('/api/')) return;
 
-  // Network-First: 온라인이면 항상 최신 파일을 받고, 오프라인일 때 캐시 사용
+  // Network-First(2.5초 타임아웃): 온라인이면 최신 파일, 오프라인/느림이면 즉시 캐시로 혼자 플레이·만들기 가능
+  const fetchWithTimeout = () => {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 2500) : null;
+    return fetch(req, { cache: 'no-cache', signal: ctrl ? ctrl.signal : undefined })
+      .finally(() => { if (timer) clearTimeout(timer); });
+  };
+
   event.respondWith(
-    fetch(req, { cache: 'no-cache' })
+    fetchWithTimeout()
       .then((res) => {
         if (res && res.status === 200) {
           const copy = res.clone();
@@ -42,7 +63,9 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(req).then((hit) => hit || caches.match('./index.html')))
+      .catch(() => caches.match(req)
+        .then((hit) => hit || caches.match(req, { ignoreSearch: true }))
+        .then((hit) => hit || (req.mode === 'navigate' ? caches.match('./index.html') : Response.error())))
   );
 });
 
@@ -54,8 +77,8 @@ async function showOsNotification({ title, body, url, tag }) {
   }
   await self.registration.showNotification(title || '종이게임', {
     body: body || '새로운 소식이 도착했어요!',
-    icon: './icon-192.png?v=2.18',
-    badge: './badge-96.png?v=2.18',
+    icon: './icon-192.png?v=2.19',
+    badge: './badge-96.png?v=2.19',
     tag: tag || 'paper-game',
     renotify: true,
     vibrate: [80, 50, 80],

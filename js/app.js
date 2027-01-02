@@ -1,18 +1,18 @@
 // 종이게임 스튜디오 메인 컨트롤러 (맵 목록 / 플레이 / 스튜디오 에디터 / 종이색 / 규칙 / AI 자동 배치 / 공유)
 
-import { createBlankEditorMap } from './maps-seed.js?v=2.18';
-import { renderThumbnail, PAPER_THEMES, getTheme, EMOTE_LIST } from './sketch.js?v=2.18';
-import { GameEngine } from './engine.js?v=2.18';
-import { MapEditor } from './editor.js?v=2.18';
-import { generateAiMap, aiAutoPopulate } from './ai-builder.js?v=2.18';
-import { RoomClient, resolveRoomMap, MAX_ROOM_PLAYERS } from './multi.js?v=2.18';
-import { NotifyCenter } from './notify.js?v=2.18';
-import { sfx } from './sfx.js?v=2.18';
+import { createBlankEditorMap } from './maps-seed.js?v=2.19';
+import { renderThumbnail, PAPER_THEMES, getTheme, EMOTE_LIST } from './sketch.js?v=2.19';
+import { GameEngine } from './engine.js?v=2.19';
+import { MapEditor } from './editor.js?v=2.19';
+import { generateAiMap, aiAutoPopulate } from './ai-builder.js?v=2.19';
+import { RoomClient, resolveRoomMap, MAX_ROOM_PLAYERS } from './multi.js?v=2.19';
+import { NotifyCenter } from './notify.js?v=2.19';
+import { sfx } from './sfx.js?v=2.19';
 import {
   fetchAllMaps, loadMapFromUrl, publishMap, recordPlay, sanitizeMap,
   buildShareUrl, getMyMapIds, getSavedAuthor, setSavedAuthor,
   saveDraft, loadDraft, clearDraft
-} from './store.js?v=2.18';
+} from './store.js?v=2.19';
 
 const $ = (id) => document.getElementById(id);
 
@@ -855,16 +855,23 @@ async function openPlay(map, { fromEditor = false, keepRoom = false, autoCreateR
   engine.load(map);
   switchView('play');
 
-  // 게임 시작 시 방 위에 고유 4자리 방 번호를 항상 띄워 친구가 바로 보고 들어올 수 있게 자동 방 생성!
+  // 게임 시작 시 온라인이면 4자리 방 번호를 자동 생성하고, 오프라인이면 바로 혼자 하기 모드로 실행!
   if (!fromEditor && autoCreateRoom && !room.code) {
-    $('btn-play-invite').textContent = '방 생성중...';
-    room.createRoom(map, {
-      maxPlayers: room.maxPlayers || MAX_ROOM_PLAYERS,
-      initialBossHp: engine.isRaidBossMap() ? engine.bossHp : null
-    }).then(() => {
-      if (mySeq !== roomAutoSeq || state.view !== 'play') return;
-      syncRoomUi();
-    }).catch(() => {});
+    if (navigator.onLine === false) {
+      $('btn-play-invite').innerHTML = '<span class="room-pill-lbl">혼자 하기</span><span class="room-pill-cnt">오프라인</span>';
+    } else {
+      $('btn-play-invite').textContent = '방 생성중...';
+      room.createRoom(map, {
+        maxPlayers: room.maxPlayers || MAX_ROOM_PLAYERS,
+        initialBossHp: engine.isRaidBossMap() ? engine.bossHp : null
+      }).then(() => {
+        if (mySeq !== roomAutoSeq || state.view !== 'play') return;
+        syncRoomUi();
+      }).catch(() => {
+        if (mySeq !== roomAutoSeq || state.view !== 'play') return;
+        $('btn-play-invite').innerHTML = '<span class="room-pill-lbl">혼자 하기</span><span class="room-pill-cnt">오프라인</span>';
+      });
+    }
   }
 
   if (!fromEditor && map.id) {
@@ -1462,6 +1469,11 @@ function bindEvents() {
   // 친구 초대 / 같이하기 모달 (방 번호 크게 + 초대 설정 바로 표시)
   const openInviteModal = async () => {
     if (!state.currentMap) return;
+    if (navigator.onLine === false) {
+      sfx.tap();
+      showToast('오프라인 모드예요! 혼자 만들기·플레이는 바로 돼요');
+      return;
+    }
     sfx.tap();
     $('invite-nick-input').value = room.name;
     $('modal-invite').classList.remove('hidden');
@@ -1640,6 +1652,15 @@ async function boot() {
   document.querySelectorAll('.app-version').forEach((el) => { el.textContent = version ? `v${version}` : ''; });
   document.addEventListener('visibilitychange', () => { if (document.hidden) keepDraft(); });
   window.addEventListener('pagehide', keepDraft);
+  window.addEventListener('offline', () => {
+    showToast('오프라인 모드! 혼자 만들기·플레이는 계속돼요');
+    if (state.view === 'play' && !room.code) {
+      $('btn-play-invite').innerHTML = '<span class="room-pill-lbl">혼자 하기</span><span class="room-pill-cnt">오프라인</span>';
+    }
+  });
+  window.addEventListener('online', () => {
+    showToast('인터넷 연결됨! 친구와 같이하기 가능해요');
+  });
   syncSoundUi();
   bindEvents();
   const params = new URLSearchParams(window.location.search);
